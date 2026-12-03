@@ -527,11 +527,40 @@ private fun FileTreeTab(
                 ) {
                     Text(if (selectionMode) "Batal pilih" else "Pilih", fontSize = 12.sp)
                 }
-                if (selectionMode && selectedPaths.isNotEmpty()) {
-                    TextButton(onClick = onDeleteSelected) {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = DiffDeletedRed, modifier = Modifier.size(16.dp))
-                        Text(" ${selectedPaths.size}", color = DiffDeletedRed, fontSize = 12.sp)
-                    }
+            }
+        }
+
+        // Dedicated full-width delete action: kept outside the crowded toolbar so it
+        // remains visible on narrow phone screens after one or more items are selected.
+        if (selectionMode && selectedPaths.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${selectedPaths.size} item dipilih",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onDeleteSelected,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DiffDeletedRed,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                    modifier = Modifier.height(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Hapus ${selectedPaths.size} item", fontSize = 13.sp)
                 }
             }
         }
