@@ -885,14 +885,7 @@ private fun PushFolderTab(
     onToggleDiffItem: (String) -> Unit,
     onToggleAllDeleted: (Boolean) -> Unit,
     onCommitMessageChange: (String) -> Unit,
-    onPushClick: () -> Unit,
-    onOpenRepoSettings: () -> Unit,
-    onDismissRepoSettings: () -> Unit,
-    onSaveRepoSettings: (newName: String, description: String, isPrivate: Boolean) -> Unit,
-    onClearRepoSettingsBanner: () -> Unit,
-    onOpenDeleteRepoConfirm: () -> Unit,
-    onDismissDeleteRepoConfirm: () -> Unit,
-    onConfirmDeleteRepo: () -> Unit
+    onPushClick: () -> Unit
 ) {
     val context = LocalContext.current
 
