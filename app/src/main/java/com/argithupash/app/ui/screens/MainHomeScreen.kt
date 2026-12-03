@@ -72,15 +72,6 @@ fun MainHomeScreen(viewModel: MainViewModel) {
             onDeleteRepo = {
                 viewModel.deleteRepositoryById(repo = activeRepo)
             },
-            onSelectCopilotModel = { model -> viewModel.selectCopilotModel(model) },
-            onAttachFileToCopilot = { path -> viewModel.attachFileToCopilot(path) },
-            onClearCopilotAttachment = { viewModel.clearCopilotAttachment() },
-            onUpdateCopilotDraftPrompt = { text -> viewModel.updateCopilotDraftPrompt(text) },
-            onSendCopilotPrompt = { prompt -> viewModel.sendCopilotPrompt(prompt) },
-            onClearCopilotChat = { viewModel.clearCopilotChat() },
-            onSendErrorLogToCopilot = { logText, jobName ->
-                viewModel.sendErrorLogToCopilot(logText, jobName)
-            },
             onDismissBanner = { viewModel.clearDetailBanner() }
         )
         return

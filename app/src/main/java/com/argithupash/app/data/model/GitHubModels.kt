@@ -312,19 +312,3 @@ data class DiffChangeItem(
     val remoteSha: String?,
     val selected: Boolean = true
 )
-
-// --- GitHub Copilot Chat Models ---
-
-data class CopilotChatMessage(
-    val id: String,
-    val isUser: Boolean,
-    val content: String,
-    val attachedFileName: String? = null,
-    val isError: Boolean = false
-)
-
-enum class CopilotModelOption(val modelId: String, val label: String) {
-    GPT_4O_MINI("openai/gpt-4o-mini", "GPT-4o Mini"),
-    GPT_4O("openai/gpt-4o", "GPT-4o"),
-    O3_MINI("openai/o3-mini", "o3-mini")
-}

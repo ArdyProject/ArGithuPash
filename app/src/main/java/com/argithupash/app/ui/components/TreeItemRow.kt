@@ -1,19 +1,15 @@
 package com.argithupash.app.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
@@ -25,8 +21,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +48,15 @@ fun TreeItemRow(
     isSelected: Boolean = false,
     onToggleSelection: () -> Unit = {}
 ) {
+    val guideColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val indentWidth = remember(node.depth) { (node.depth * 18).dp }
+    val (fileIcon, fileTint) = remember(node.name, node.isFolder) {
+        if (node.isFolder) Icons.Default.Folder to GhAccentBlue else resolveFileIconAndColor(node.name)
+    }
+    val formattedSize = remember(node.size, node.isFolder) {
+        if (!node.isFolder && node.size != null) formatBytes(node.size) else null
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -61,25 +69,26 @@ fun TreeItemRow(
                     onFileClick(node)
                 }
             }
+            .drawBehind {
+                if (node.depth > 0) {
+                    val stepPx = 18.dp.toPx()
+                    val startOffsetPx = 12.dp.toPx()
+                    for (i in 0 until node.depth) {
+                        val x = startOffsetPx + i * stepPx + stepPx / 2f
+                        drawLine(
+                            color = guideColor,
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                }
+            }
             .padding(vertical = 8.dp, horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (node.depth > 0) {
-            repeat(node.depth) {
-                Box(
-                    modifier = Modifier
-                        .width(18.dp)
-                        .height(22.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(22.dp)
-                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.width(indentWidth))
         }
 
         if (node.isFolder) {
@@ -98,7 +107,6 @@ fun TreeItemRow(
             )
         } else {
             Spacer(modifier = Modifier.width(20.dp))
-            val (fileIcon, fileTint) = resolveFileIconAndColor(node.name)
             Icon(
                 imageVector = fileIcon,
                 contentDescription = "File",
@@ -126,10 +134,10 @@ fun TreeItemRow(
             modifier = Modifier.weight(1f)
         )
 
-        if (!node.isFolder && node.size != null) {
+        if (formattedSize != null) {
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = formatBytes(node.size),
+                text = formattedSize,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = FontFamily.Monospace
                 ),

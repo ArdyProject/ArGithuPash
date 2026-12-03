@@ -9,8 +9,6 @@ import com.argithupash.app.data.local.LocalFolderScanner
 import com.argithupash.app.data.local.TokenManager
 import com.argithupash.app.data.model.CommitDetailResponse
 import com.argithupash.app.data.model.CommitListItem
-import com.argithupash.app.data.model.CopilotChatMessage
-import com.argithupash.app.data.model.CopilotModelOption
 import com.argithupash.app.data.model.DiffChangeItem
 import com.argithupash.app.data.model.DiffStatus
 import com.argithupash.app.data.model.GitHubRepo
@@ -26,7 +24,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 data class AuthUiState(
     val isLoggedIn: Boolean = false,
@@ -49,7 +46,7 @@ data class RepoListUiState(
 
 data class RepoDetailUiState(
     val selectedRepo: GitHubRepo? = null,
-    val activeSubTab: Int = 0, // 0 = Struktur File, 1 = History Commit, 2 = Workflow APK, 3 = Push Folder, 4 = GitHub Copilot
+    val activeSubTab: Int = 0, // 0 = Struktur File, 1 = History Commit, 2 = Workflow APK, 3 = Push Folder
     val isLoadingTree: Boolean = false,
     val treeNodes: List<TreeNodeUi> = emptyList(),
     val expandedFolders: Set<String> = emptySet(),
@@ -80,14 +77,6 @@ data class RepoDetailUiState(
     val commitMessage: String = "",
     val isPushing: Boolean = false,
     val pushProgressText: String = "",
-    // GitHub Copilot Chat
-    val copilotMessages: List<CopilotChatMessage> = emptyList(),
-    val isCopilotThinking: Boolean = false,
-    val selectedCopilotModel: CopilotModelOption = CopilotModelOption.GPT_4O_MINI,
-    val copilotAttachedFilePath: String? = null,
-    val copilotAttachedFileContent: String? = null,
-    val isLoadingCopilotAttachment: Boolean = false,
-    val copilotDraftPrompt: String = "",
     // Status banner
     val statusBanner: String? = null,
     val isStatusError: Boolean = false
@@ -350,15 +339,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Repository Detail Operations ---
 
     fun openRepository(repo: GitHubRepo) {
-        val welcomeMsg = CopilotChatMessage(
-            id = "welcome_${repo.id}",
-            isUser = false,
-            content = "Halo! Saya **GitHub Copilot** untuk repository **${repo.fullName}** (branch `${repo.defaultBranch}`).\n\nTanyakan apa saja seputar struktur kode, perbaikan bug, pembuatan `README.md`, atau analisa error build GitHub Actions!"
-        )
         _repoDetailState.value = RepoDetailUiState(
             selectedRepo = repo,
-            activeSubTab = 0,
-            copilotMessages = listOf(welcomeMsg)
+            activeSubTab = 0
         )
         loadDirectoryTree(repo)
         loadCommitHistory(repo)
@@ -727,164 +710,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isLoadingErrorLog = false,
                 activeErrorLogRunNumber = null,
                 activeErrorLogResult = null
-            )
-        }
-    }
-
-    // --- GitHub Copilot AI Assistant ---
-
-    fun selectCopilotModel(model: CopilotModelOption) {
-        _repoDetailState.update { it.copy(selectedCopilotModel = model) }
-    }
-
-    fun updateCopilotDraftPrompt(text: String) {
-        _repoDetailState.update { it.copy(copilotDraftPrompt = text) }
-    }
-
-    fun attachFileToCopilot(filePath: String) {
-        val repo = _repoDetailState.value.selectedRepo ?: return
-        viewModelScope.launch {
-            _repoDetailState.update {
-                it.copy(
-                    isLoadingCopilotAttachment = true,
-                    copilotAttachedFilePath = filePath,
-                    copilotAttachedFileContent = null
-                )
-            }
-            val result = repository.fetchFilePreview(
-                owner = repo.owner.login,
-                repo = repo.name,
-                path = filePath,
-                branch = repo.defaultBranch
-            )
-            result.fold(
-                onSuccess = { content ->
-                    _repoDetailState.update {
-                        it.copy(
-                            isLoadingCopilotAttachment = false,
-                            copilotAttachedFileContent = content
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    _repoDetailState.update {
-                        it.copy(
-                            isLoadingCopilotAttachment = false,
-                            copilotAttachedFilePath = null,
-                            statusBanner = err.message ?: "Gagal melampirkan file.",
-                            isStatusError = true
-                        )
-                    }
-                }
-            )
-        }
-    }
-
-    fun clearCopilotAttachment() {
-        _repoDetailState.update {
-            it.copy(
-                copilotAttachedFilePath = null,
-                copilotAttachedFileContent = null,
-                isLoadingCopilotAttachment = false
-            )
-        }
-    }
-
-    fun clearCopilotChat() {
-        val repo = _repoDetailState.value.selectedRepo
-        val welcomeMsg = CopilotChatMessage(
-            id = "welcome_${UUID.randomUUID()}",
-            isUser = false,
-            content = "Riwayat percakapan dibersihkan. Ada yang bisa GitHub Copilot bantu untuk **${repo?.name ?: "repository ini"}**?"
-        )
-        _repoDetailState.update {
-            it.copy(
-                copilotMessages = listOf(welcomeMsg),
-                copilotAttachedFilePath = null,
-                copilotAttachedFileContent = null
-            )
-        }
-    }
-
-    fun sendErrorLogToCopilot(errorLogText: String, jobName: String) {
-        closeErrorLogDialog()
-        _repoDetailState.update {
-            it.copy(
-                activeSubTab = 4,
-                copilotAttachedFilePath = "workflow-error-$jobName.log",
-                copilotAttachedFileContent = errorLogText
-            )
-        }
-        sendCopilotPrompt("Analisa log error build GitHub Actions ini, jelaskan akar masalahnya, dan berikan solusi perbaikannya:")
-    }
-
-    fun sendCopilotPrompt(rawPrompt: String) {
-        val repo = _repoDetailState.value.selectedRepo ?: return
-        val prompt = rawPrompt.trim()
-        if (prompt.isBlank() || _repoDetailState.value.isCopilotThinking) return
-
-        val attachedName = _repoDetailState.value.copilotAttachedFilePath
-        val attachedContent = _repoDetailState.value.copilotAttachedFileContent
-        val currentHistory = _repoDetailState.value.copilotMessages
-        val selectedModel = _repoDetailState.value.selectedCopilotModel
-        val treeNodes = _repoDetailState.value.treeNodes
-
-        val userMessage = CopilotChatMessage(
-            id = UUID.randomUUID().toString(),
-            isUser = true,
-            content = prompt,
-            attachedFileName = attachedName
-        )
-
-        _repoDetailState.update {
-            it.copy(
-                copilotMessages = it.copilotMessages + userMessage,
-                copilotDraftPrompt = "",
-                isCopilotThinking = true,
-                copilotAttachedFilePath = null,
-                copilotAttachedFileContent = null
-            )
-        }
-
-        viewModelScope.launch {
-            val result = repository.askGitHubCopilot(
-                repo = repo,
-                treeNodes = treeNodes,
-                conversationHistory = currentHistory,
-                userPrompt = prompt,
-                attachedFileName = attachedName,
-                attachedFileContent = attachedContent,
-                modelOption = selectedModel
-            )
-
-            result.fold(
-                onSuccess = { reply ->
-                    val aiMessage = CopilotChatMessage(
-                        id = UUID.randomUUID().toString(),
-                        isUser = false,
-                        content = reply
-                    )
-                    _repoDetailState.update {
-                        it.copy(
-                            copilotMessages = it.copilotMessages + aiMessage,
-                            isCopilotThinking = false
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    val errMessage = CopilotChatMessage(
-                        id = UUID.randomUUID().toString(),
-                        isUser = false,
-                        content = err.message ?: "Gagal mendapatkan respons dari GitHub Copilot.",
-                        isError = true
-                    )
-                    _repoDetailState.update {
-                        it.copy(
-                            copilotMessages = it.copilotMessages + errMessage,
-                            isCopilotThinking = false
-                        )
-                    }
-                }
             )
         }
     }

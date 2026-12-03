@@ -4,8 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,30 +37,24 @@ class MainActivity : ComponentActivity() {
 
                     var minSplashElapsed by remember { mutableStateOf(false) }
                     LaunchedEffect(Unit) {
-                        delay(1800)
+                        delay(700)
                         minSplashElapsed = true
                     }
 
                     val showSplash = !minSplashElapsed || authState.isCheckingSession
 
-                    Crossfade(
-                        targetState = showSplash to authState.isLoggedIn,
-                        animationSpec = tween(durationMillis = 420),
-                        label = "root_navigation"
-                    ) { (isSplash, isLoggedIn) ->
-                        when {
-                            isSplash -> {
-                                AnimatedSplashScreen()
-                            }
-                            isLoggedIn -> {
-                                MainHomeScreen(viewModel = viewModel)
-                            }
-                            else -> {
-                                LoginScreen(
-                                    authState = authState,
-                                    onLoginClick = { token -> viewModel.loginWithToken(token) }
-                                )
-                            }
+                    when {
+                        showSplash -> {
+                            AnimatedSplashScreen()
+                        }
+                        authState.isLoggedIn -> {
+                            MainHomeScreen(viewModel = viewModel)
+                        }
+                        else -> {
+                            LoginScreen(
+                                authState = authState,
+                                onLoginClick = { token -> viewModel.loginWithToken(token) }
+                            )
                         }
                     }
                 }

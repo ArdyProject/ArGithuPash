@@ -17,13 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,9 +29,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -41,7 +36,6 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FolderZip
@@ -50,11 +44,9 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -62,7 +54,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,7 +62,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -80,7 +70,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -102,8 +91,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.argithupash.app.data.model.CommitDetailResponse
 import com.argithupash.app.data.model.CommitListItem
-import com.argithupash.app.data.model.CopilotChatMessage
-import com.argithupash.app.data.model.CopilotModelOption
 import com.argithupash.app.data.model.DiffChangeItem
 import com.argithupash.app.data.model.DiffStatus
 import com.argithupash.app.data.model.TreeNodeUi
@@ -147,13 +134,6 @@ fun RepoDetailScreen(
     onPushChanges: () -> Unit,
     onUpdateRepo: (newName: String, newDesc: String, isPrivate: Boolean) -> Unit,
     onDeleteRepo: () -> Unit,
-    onSelectCopilotModel: (CopilotModelOption) -> Unit,
-    onAttachFileToCopilot: (String) -> Unit,
-    onClearCopilotAttachment: () -> Unit,
-    onUpdateCopilotDraftPrompt: (String) -> Unit,
-    onSendCopilotPrompt: (String) -> Unit,
-    onClearCopilotChat: () -> Unit,
-    onSendErrorLogToCopilot: (logText: String, jobName: String) -> Unit,
     onDismissBanner: () -> Unit
 ) {
     val repo = detailState.selectedRepo ?: return
@@ -278,44 +258,26 @@ fun RepoDetailScreen(
                 }
             }
 
-            ScrollableTabRow(
-                selectedTabIndex = detailState.activeSubTab,
-                edgePadding = 12.dp
-            ) {
+            TabRow(selectedTabIndex = detailState.activeSubTab) {
                 Tab(
                     selected = detailState.activeSubTab == 0,
                     onClick = { onSelectSubTab(0) },
-                    text = { Text("Struktur File") }
+                    text = { Text("File", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 Tab(
                     selected = detailState.activeSubTab == 1,
                     onClick = { onSelectSubTab(1) },
-                    text = { Text("History Commit") }
+                    text = { Text("Commit", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 Tab(
                     selected = detailState.activeSubTab == 2,
                     onClick = { onSelectSubTab(2) },
-                    text = { Text("Workflow APK") }
+                    text = { Text("Actions", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 Tab(
                     selected = detailState.activeSubTab == 3,
                     onClick = { onSelectSubTab(3) },
-                    text = { Text("Push Folder") }
-                )
-                Tab(
-                    selected = detailState.activeSubTab == 4,
-                    onClick = { onSelectSubTab(4) },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("Copilot AI")
-                        }
-                    }
+                    text = { Text("Push", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
 
@@ -365,15 +327,6 @@ fun RepoDetailScreen(
                     onCommitMessageChange = onCommitMessageChange,
                     onPushChanges = onPushChanges
                 )
-                4 -> CopilotChatTab(
-                    detailState = detailState,
-                    onSelectModel = onSelectCopilotModel,
-                    onAttachFile = onAttachFileToCopilot,
-                    onClearAttachment = onClearCopilotAttachment,
-                    onDraftPromptChange = onUpdateCopilotDraftPrompt,
-                    onSendPrompt = onSendCopilotPrompt,
-                    onClearChat = onClearCopilotChat
-                )
             }
         }
     }
@@ -400,7 +353,6 @@ fun RepoDetailScreen(
             runNumber = detailState.activeErrorLogRunNumber,
             isLoading = detailState.isLoadingErrorLog,
             errorLogResult = detailState.activeErrorLogResult,
-            onAskCopilot = onSendErrorLogToCopilot,
             onDismiss = onCloseErrorLog
         )
     }
@@ -502,7 +454,7 @@ private fun FileTreeTab(
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Download ZIP", fontSize = 12.sp)
+                    Text("ZIP", fontSize = 12.sp)
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 TextButton(
@@ -525,13 +477,11 @@ private fun FileTreeTab(
                     onClick = onToggleSelectionMode,
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
-                    Text(if (selectionMode) "Batal pilih" else "Pilih", fontSize = 12.sp)
+                    Text(if (selectionMode) "Batal" else "Pilih", fontSize = 12.sp)
                 }
             }
         }
 
-        // Dedicated full-width delete action: kept outside the crowded toolbar so it
-        // remains visible on narrow phone screens after one or more items are selected.
         if (selectionMode && selectedPaths.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -581,7 +531,7 @@ private fun FileTreeTab(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Repository ini masih kosong. Gunakan tab 'Push Folder' untuk mengunggah project.",
+                        text = "Repository ini masih kosong. Gunakan tab 'Push' untuk mengunggah project.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -701,7 +651,7 @@ private fun CommitHistoryCard(
     onCopySha: () -> Unit,
     onInspectClick: () -> Unit
 ) {
-    val lines = commitItem.commit.message.trim().lines()
+    val lines = remember(commitItem.commit.message) { commitItem.commit.message.trim().lines() }
     val headline = lines.firstOrNull().orEmpty().ifBlank { "(Tanpa pesan commit)" }
     val bodyText = if (lines.size > 1) lines.drop(1).joinToString("\n").trim() else ""
     val authorName = commitItem.author?.login
@@ -1154,7 +1104,6 @@ private fun WorkflowErrorLogDialog(
     runNumber: Int,
     isLoading: Boolean,
     errorLogResult: WorkflowErrorLogResult?,
-    onAskCopilot: (logText: String, jobName: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1280,25 +1229,6 @@ private fun WorkflowErrorLogDialog(
                 if (errorLogResult != null) {
                     TextButton(
                         onClick = {
-                            val combined = buildString {
-                                if (errorLogResult.failedSteps.isNotEmpty()) {
-                                    appendLine("Failed Steps: ${errorLogResult.failedSteps.joinToString()}")
-                                }
-                                appendLine(errorLogResult.filteredErrorLines)
-                            }
-                            onAskCopilot(combined, errorLogResult.jobName)
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Tanya Copilot")
-                    }
-                    TextButton(
-                        onClick = {
                             val textToCopy = if (logTabIndex == 0) {
                                 errorLogResult.filteredErrorLines
                             } else {
@@ -1334,7 +1264,7 @@ private fun PushFolderTab(
     onCommitMessageChange: (String) -> Unit,
     onPushChanges: () -> Unit
 ) {
-    val selectedCount = detailState.diffItems.count { it.selected }
+    val selectedCount = remember(detailState.diffItems) { detailState.diffItems.count { it.selected } }
 
     Column(
         modifier = Modifier
@@ -1460,366 +1390,6 @@ private fun PushFolderTab(
                     Text(
                         text = if (detailState.isPushing) "Sedang Mengunggah..." else "Push $selectedCount File dalam 1 Commit",
                         fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CopilotChatTab(
-    detailState: RepoDetailUiState,
-    onSelectModel: (CopilotModelOption) -> Unit,
-    onAttachFile: (String) -> Unit,
-    onClearAttachment: () -> Unit,
-    onDraftPromptChange: (String) -> Unit,
-    onSendPrompt: (String) -> Unit,
-    onClearChat: () -> Unit
-) {
-    val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
-    val listState = rememberLazyListState()
-    var showFilePickerDialog by remember { mutableStateOf(false) }
-
-    val repoFiles = remember(detailState.treeNodes) {
-        detailState.treeNodes.filter { !it.isFolder }
-    }
-
-    LaunchedEffect(detailState.copilotMessages.size) {
-        if (detailState.copilotMessages.isNotEmpty()) {
-            listState.animateScrollToItem(detailState.copilotMessages.lastIndex)
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-    ) {
-        // Copilot Header & Model Selector Bar
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SmartToy,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    CopilotModelOption.entries.forEach { option ->
-                        FilterChip(
-                            selected = detailState.selectedCopilotModel == option,
-                            onClick = { onSelectModel(option) },
-                            label = { Text(option.label, fontSize = 11.sp) }
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onClearChat,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteSweep,
-                        contentDescription = "Bersihkan Chat",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        // Quick Prompt Suggestions
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val quickPrompts = listOf(
-                "Jelaskan struktur repository ini",
-                "Buatkan README.md profesional",
-                "Review potensi bug & saran perbaikan",
-                "Buatkan GitHub Actions workflow build APK"
-            )
-            quickPrompts.forEach { suggestion ->
-                AssistChip(
-                    onClick = { onSendPrompt(suggestion) },
-                    enabled = !detailState.isCopilotThinking,
-                    label = { Text(suggestion, fontSize = 11.sp) }
-                )
-            }
-        }
-
-        HorizontalDivider()
-
-        // Chat Messages List
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(detailState.copilotMessages, key = { it.id }) { message ->
-                CopilotMessageBubble(
-                    message = message,
-                    onCopy = {
-                        clipboardManager.setText(AnnotatedString(message.content))
-                        Toast.makeText(context, "Jawaban Copilot disalin!", Toast.LENGTH_SHORT).show()
-                    }
-                )
-            }
-
-            if (detailState.isCopilotThinking) {
-                item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "GitHub Copilot sedang menganalisa...",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-        }
-
-        // Attached File Indicator Pill
-        if (detailState.copilotAttachedFilePath != null) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (detailState.isLoadingCopilotAttachment) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.AttachFile,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Konteks file: ${detailState.copilotAttachedFilePath}",
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(
-                        onClick = onClearAttachment,
-                        modifier = Modifier.size(22.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Hapus lampiran",
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        HorizontalDivider()
-
-        // Input Composer Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IconButton(
-                onClick = { showFilePickerDialog = true },
-                enabled = repoFiles.isNotEmpty() && !detailState.isCopilotThinking
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AttachFile,
-                    contentDescription = "Lampirkan file dari repository"
-                )
-            }
-
-            OutlinedTextField(
-                value = detailState.copilotDraftPrompt,
-                onValueChange = onDraftPromptChange,
-                placeholder = { Text("Tanya GitHub Copilot...") },
-                modifier = Modifier.weight(1f),
-                maxLines = 3,
-                shape = RoundedCornerShape(16.dp)
-            )
-
-            IconButton(
-                onClick = { onSendPrompt(detailState.copilotDraftPrompt) },
-                enabled = detailState.copilotDraftPrompt.isNotBlank() &&
-                    !detailState.isCopilotThinking &&
-                    !detailState.isLoadingCopilotAttachment
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "Kirim ke Copilot",
-                    tint = if (detailState.copilotDraftPrompt.isNotBlank() && !detailState.isCopilotThinking) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
-        }
-    }
-
-    if (showFilePickerDialog) {
-        AlertDialog(
-            onDismissRequest = { showFilePickerDialog = false },
-            title = { Text("Pilih File Konteks untuk Copilot") },
-            text = {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(repoFiles, key = { it.fullPath }) { fileNode ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    showFilePickerDialog = false
-                                    onAttachFile(fileNode.fullPath)
-                                }
-                        ) {
-                            Text(
-                                text = fileNode.fullPath,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFilePickerDialog = false }) {
-                    Text("Batal")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun CopilotMessageBubble(
-    message: CopilotChatMessage,
-    onCopy: () -> Unit
-) {
-    val alignment = if (message.isUser) Alignment.CenterEnd else Alignment.CenterStart
-    val containerColor = when {
-        message.isError -> MaterialTheme.colorScheme.errorContainer
-        message.isUser -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    }
-    val contentColor = when {
-        message.isError -> MaterialTheme.colorScheme.onErrorContainer
-        message.isUser -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = alignment
-    ) {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = containerColor,
-            modifier = Modifier.fillMaxWidth(0.92f)
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (message.isUser) "Kamu" else "GitHub Copilot",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = contentColor.copy(alpha = 0.8f)
-                    )
-                    if (!message.isUser) {
-                        IconButton(
-                            onClick = onCopy,
-                            modifier = Modifier.size(22.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Salin respons",
-                                modifier = Modifier.size(14.dp),
-                                tint = contentColor
-                            )
-                        }
-                    }
-                }
-
-                if (!message.attachedFileName.isNullOrBlank()) {
-                    Text(
-                        text = "📎 ${message.attachedFileName}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = contentColor.copy(alpha = 0.85f)
-                    )
-                }
-
-                SelectionContainer {
-                    Text(
-                        text = message.content,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor,
-                        lineHeight = 18.sp
                     )
                 }
             }

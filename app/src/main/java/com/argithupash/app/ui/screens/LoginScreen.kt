@@ -74,7 +74,7 @@ fun LoginScreen(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "GitHub Mobile Client • Push Folder, Copilot & Download APK",
+                text = "GitHub Mobile Client • Push Folder & Download APK",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

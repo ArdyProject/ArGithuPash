@@ -221,7 +221,7 @@ fun AboutScreen(
                     }
 
                     Text(
-                        text = "Creator & Lead Android Developer aplikasi ArGithuPash — manajemen repository GitHub, push folder lokal, download ZIP & APK workflow, history commit, dan integrasi GitHub Copilot langsung dari Android.",
+                        text = "Creator & Lead Android Developer aplikasi ArGithuPash — manajemen repository GitHub, push folder lokal, download ZIP & APK workflow, dan history commit langsung dari Android.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -299,7 +299,6 @@ fun AboutScreen(
                     Text(
                         text = "• Token disimpan terenkripsi menggunakan Android Jetpack Security (EncryptedSharedPreferences).\n" +
                                "• Scope 'repo' & 'workflow': push folder, download ZIP, history commit & unduh APK.\n" +
-                               "• Scope 'models:read': akses GitHub Copilot AI Assistant di dalam repository.\n" +
                                "• Scope 'delete_repo': menghapus repository secara permanen.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -327,13 +326,13 @@ fun AboutScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "ArGithuPash v1.4.0",
+                            text = "ArGithuPash v1.5.0",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                     Text(
-                        text = "Dilengkapi Download Repo ZIP, History Commit & Diff, GitHub Actions APK Downloader, dan GitHub Copilot AI.",
+                        text = "Dilengkapi Download Repo ZIP, History Commit & Diff, Smart Push Folder, dan GitHub Actions APK Downloader.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
