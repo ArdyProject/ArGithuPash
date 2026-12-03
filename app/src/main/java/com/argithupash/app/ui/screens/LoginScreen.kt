@@ -99,8 +99,7 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "Masuk sekali menggunakan GitHub Classic Token.
-Sesi tersimpan aman di perangkatmu.",
+            text = "Masuk sekali menggunakan GitHub Classic Token.\nSesi tersimpan aman di perangkatmu.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

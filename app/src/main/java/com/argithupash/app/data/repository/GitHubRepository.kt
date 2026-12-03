@@ -90,8 +90,7 @@ class GitHubRepository(
                 if (body.size > 512_000) {
                     return Result.success("// File terlalu besar untuk pratinjau langsung (${body.size / 1024} KB)")
                 }
-                val encoded = body.content?.replace("
-", "")?.replace("", "")
+                val encoded = body.content?.replace("\n", "")?.replace("\r", "")
                 if (!encoded.isNullOrBlank() && body.encoding == "base64") {
                     val decodedBytes = Base64.decode(encoded, Base64.DEFAULT)
                     Result.success(String(decodedBytes, Charsets.UTF_8))
