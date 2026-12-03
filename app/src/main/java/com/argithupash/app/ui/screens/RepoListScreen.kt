@@ -4,60 +4,16 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,38 +23,57 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.argithupash.app.data.model.GitHubRepo
-import com.argithupash.app.ui.theme.GhAccentBlue
-import com.argithupash.app.ui.theme.GhAccentGreen
-import com.argithupash.app.ui.theme.GhAccentOrange
-import com.argithupash.app.ui.theme.GhAccentPurple
-import com.argithupash.app.ui.viewmodel.AppUiState
-import com.argithupash.app.ui.viewmodel.RepoVisibilityFilter
+import com.argithupash.app.ui.theme.*
+import com.argithupash.app.ui.viewmodel.RepoListUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RepoListScreen(
-    uiState: AppUiState,
+    state: RepoListUiState,
     onSearchChange: (String) -> Unit,
-    onFilterChange: (RepoVisibilityFilter) -> Unit,
     onRefresh: () -> Unit,
     onRepoClick: (GitHubRepo) -> Unit,
-    onOpenCreateRepo: () -> Unit,
-    onDismissCreateRepo: () -> Unit,
-    onConfirmCreateRepo: (
+    onCreateRepo: (
         name: String,
         description: String,
         isPrivate: Boolean,
         autoInit: Boolean,
         gitignoreTemplate: String?,
-        openAfterCreate: Boolean
-    ) -> Unit
+        onCreated: (GitHubRepo) -> Unit
+    ) -> Unit,
+    onUpdateRepo: (repo: GitHubRepo, newName: String, newDesc: String, isPrivate: Boolean) -> Unit,
+    onDeleteRepo: (GitHubRepo) -> Unit,
+    onDismissBanner: () -> Unit
 ) {
-    if (uiState.showCreateRepoDialog) {
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var visibilityFilter by remember { mutableStateOf("ALL") }
+
+    val filteredRepos = remember(state.repositories, state.searchQuery, visibilityFilter) {
+        state.repositories.filter { repo ->
+            val matchesQuery = state.searchQuery.isBlank() ||
+                repo.name.contains(state.searchQuery, ignoreCase = true) ||
+                (repo.description?.contains(state.searchQuery, ignoreCase = true) == true)
+            val matchesVisibility = when (visibilityFilter) {
+                "PUBLIC" -> !repo.private
+                "PRIVATE" -> repo.private
+                else -> true
+            }
+            matchesQuery && matchesVisibility
+        }
+    }
+
+    if (showCreateDialog) {
         CreateRepositoryDialog(
-            isCreating = uiState.isCreatingRepo,
-            errorMessage = uiState.createRepoError,
-            onDismiss = onDismissCreateRepo,
-            onCreate = onConfirmCreateRepo
+            isCreating = state.isCreatingRepo,
+            onDismiss = { showCreateDialog = false },
+            onCreate = { name, desc, isPrivate, autoInit, gitignore, openAfter ->
+                onCreateRepo(name, desc, isPrivate, autoInit, gitignore) { createdRepo ->
+                    showCreateDialog = false
+                    if (openAfter) {
+                        onRepoClick(createdRepo)
+                    }
+                }
+            }
         )
     }
 
@@ -106,105 +81,105 @@ fun RepoListScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = "ArGithuPash",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        if (uiState.user != null) {
-                            Text(
-                                text = "@${uiState.user.login}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
+                    Text(
+                        text = "ArGithuPash",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 },
                 actions = {
-                    IconButton(onClick = onOpenCreateRepo) {
+                    IconButton(onClick = { showCreateDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = "Buat Repository Baru",
                             tint = GhAccentGreen
                         )
                     }
-                    IconButton(onClick = onRefresh, enabled = !uiState.isLoadingRepos) {
+                    IconButton(onClick = onRefresh, enabled = !state.isLoading) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh Repositories"
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                }
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onOpenCreateRepo,
+                onClick = { showCreateDialog = true },
                 containerColor = MaterialTheme.colorScheme.secondary,
                 contentColor = MaterialTheme.colorScheme.onSecondary,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null
-                    )
-                },
-                text = {
-                    Text(
-                        text = "Repo Baru",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("Repo Baru", fontWeight = FontWeight.Bold) }
             )
         }
-    ) { innerPadding ->
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = uiState.searchQuery,
-                onValueChange = onSearchChange,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                placeholder = { Text("Cari nama repository atau bahasa...") },
-                leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = null)
-                },
-                trailingIcon = {
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear search")
+            if (state.repoActionBanner != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = state.repoActionBanner,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onDismissBanner, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Clear, contentDescription = "Tutup", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
+            }
+
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = { Text("Cari repository...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Hapus")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
                 FilterChip(
-                    selected = uiState.visibilityFilter == RepoVisibilityFilter.ALL,
-                    onClick = { onFilterChange(RepoVisibilityFilter.ALL) },
-                    label = { Text("Semua (${uiState.repositories.size})") }
+                    selected = visibilityFilter == "ALL",
+                    onClick = { visibilityFilter = "ALL" },
+                    label = { Text("Semua (${state.repositories.size})") }
                 )
                 FilterChip(
-                    selected = uiState.visibilityFilter == RepoVisibilityFilter.PUBLIC,
-                    onClick = { onFilterChange(RepoVisibilityFilter.PUBLIC) },
+                    selected = visibilityFilter == "PUBLIC",
+                    onClick = { visibilityFilter = "PUBLIC" },
                     label = { Text("Public") }
                 )
                 FilterChip(
-                    selected = uiState.visibilityFilter == RepoVisibilityFilter.PRIVATE,
-                    onClick = { onFilterChange(RepoVisibilityFilter.PRIVATE) },
+                    selected = visibilityFilter == "PRIVATE",
+                    onClick = { visibilityFilter = "PRIVATE" },
                     label = { Text("Private") }
                 )
             }
@@ -212,66 +187,37 @@ fun RepoListScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             when {
-                uiState.isLoadingRepos && uiState.repositories.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
+                state.isLoading && state.repositories.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                state.errorMessage != null && state.repositories.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
+                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = GhAccentRed)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(state.errorMessage, style = MaterialTheme.typography.bodyMedium)
                             Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Memuat daftar repository...",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Button(onClick = onRefresh) { Text("Coba Lagi") }
                         }
                     }
                 }
-
-                !uiState.repoError.isNullOrBlank() && uiState.repositories.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = uiState.repoError,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(onClick = onRefresh) {
-                                Text("Coba Lagi")
-                            }
-                        }
-                    }
-                }
-
-                uiState.filteredRepositories.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
+                filteredRepos.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = "Tidak ada repository yang cocok.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-
                 else -> {
                     LazyColumn(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(
-                            items = uiState.filteredRepositories,
-                            key = { it.id }
-                        ) { repo ->
-                            RepoCardItem(
-                                repo = repo,
-                                onClick = { onRepoClick(repo) }
-                            )
+                        items(items = filteredRepos, key = { it.id }) { repo ->
+                            RepoCardItem(repo = repo, onClick = { onRepoClick(repo) })
                         }
                     }
                 }
@@ -283,7 +229,6 @@ fun RepoListScreen(
 @Composable
 private fun CreateRepositoryDialog(
     isCreating: Boolean,
-    errorMessage: String?,
     onDismiss: () -> Unit,
     onCreate: (
         name: String,
@@ -294,260 +239,67 @@ private fun CreateRepositoryDialog(
         openAfterCreate: Boolean
     ) -> Unit
 ) {
-    var repoName by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var isPrivate by remember { mutableStateOf(false) }
     var autoInit by remember { mutableStateOf(true) }
-    var selectedGitignore by remember { mutableStateOf<String?>(null) }
-    var openAfterCreate by remember { mutableStateOf(true) }
-
-    val gitignoreOptions = listOf("None", "Android", "Kotlin", "Python", "Node")
-    val sanitizedPreview = repoName.trim().replace(" ", "-")
+    var openAfter by remember { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = { if (!isCreating) onDismiss() },
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    tint = GhAccentGreen
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Buat Repository Baru",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-        },
+        title = { Text("Buat Repository Baru", fontWeight = FontWeight.Bold) },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = repoName,
-                    onValueChange = { repoName = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isCreating,
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nama Repository") },
                     singleLine = true,
-                    label = { Text("Nama Repository *") },
-                    placeholder = {
-                        Text(
-                            text = "contoh: MyAndroidApp",
-                            fontFamily = FontFamily.Monospace
-                        )
-                    },
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
-
-                if (sanitizedPreview.isNotEmpty() && sanitizedPreview != repoName) {
-                    Text(
-                        text = "Nama di GitHub: $sanitizedPreview",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace
-                        ),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isCreating,
+                    label = { Text("Deskripsi (opsional)") },
                     maxLines = 2,
-                    label = { Text("Deskripsi (Opsional)") },
-                    placeholder = { Text("Aplikasi Android...") },
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
-
-                Column {
-                    Text(
-                        text = "Visibilitas",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !isPrivate,
-                            onClick = { if (!isCreating) isPrivate = false },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Public,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text("Public") }
-                        )
-                        FilterChip(
-                            selected = isPrivate,
-                            onClick = { if (!isCreating) isPrivate = true },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text("Private") }
-                        )
-                    }
-                }
-
-                Column {
-                    Text(
-                        text = "Template .gitignore (Opsional)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        gitignoreOptions.forEach { option ->
-                            val isSelected = (option == "None" && selectedGitignore == null) ||
-                                (option == selectedGitignore)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    if (!isCreating) {
-                                        selectedGitignore = if (option == "None") null else option
-                                    }
-                                },
-                                label = { Text(option) }
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Inisialisasi README.md",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Langsung membuat branch utama (main)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = autoInit,
-                                onCheckedChange = { if (!isCreating) autoInit = it }
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Langsung buka repository",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Siap langsung push folder lokal",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = openAfterCreate,
-                                onCheckedChange = { if (!isCreating) openAfterCreate = it }
-                            )
-                        }
-                    }
+                    Text("Private Repository")
+                    Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
                 }
-
-                if (!errorMessage.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Inisialisasi README.md")
+                    Switch(checked = autoInit, onCheckedChange = { autoInit = it })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Buka setelah dibuat")
+                    Switch(checked = openAfter, onCheckedChange = { openAfter = it })
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onCreate(
-                        repoName,
-                        description,
-                        isPrivate,
-                        autoInit,
-                        selectedGitignore,
-                        openAfterCreate
-                    )
-                },
-                enabled = !isCreating && repoName.trim().isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary
-                )
+                onClick = { onCreate(name.trim(), description.trim(), isPrivate, autoInit, null, openAfter) },
+                enabled = name.isNotBlank() && !isCreating
             ) {
-                if (isCreating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onSecondary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Membuat...")
-                } else {
-                    Text("Buat Repo", fontWeight = FontWeight.Bold)
-                }
+                Text(if (isCreating) "Membuat..." else "Buat")
             }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !isCreating
-            ) {
+            TextButton(onClick = onDismiss, enabled = !isCreating) {
                 Text("Batal")
             }
         }
@@ -555,25 +307,17 @@ private fun CreateRepositoryDialog(
 }
 
 @Composable
-private fun RepoCardItem(
-    repo: GitHubRepo,
-    onClick: () -> Unit
-) {
+private fun RepoCardItem(repo: GitHubRepo, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Icon(
                     imageVector = if (repo.private) Icons.Default.Lock else Icons.Default.Public,
                     contentDescription = null,
@@ -643,7 +387,6 @@ private fun RepoCardItem(
                         )
                     }
                 }
-
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.AccountTree,
@@ -654,13 +397,10 @@ private fun RepoCardItem(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = repo.defaultBranch,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace
-                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-
                 if (repo.stargazersCount > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(

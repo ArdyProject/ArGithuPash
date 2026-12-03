@@ -14,3 +14,7 @@ val GhAccentGreen = Color(0xFF3FB950)
 val GhAccentPurple = Color(0xFFBC8CFF)
 val GhAccentOrange = Color(0xFFD29922)
 val GhAccentRed = Color(0xFFF85149)
+
+val DiffAddedGreen = Color(0xFF3FB950)
+val DiffDeletedRed = Color(0xFFF85149)
+val DiffModifiedAmber = Color(0xFFD29922)

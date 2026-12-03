@@ -507,7 +507,7 @@ private fun FileTreeTab(
                     items(visibleNodes, key = { it.fullPath }) { node ->
                         TreeItemRow(
                             node = node,
-                            isExpanded = detailState.expandedFolders.contains(node.fullPath),
+                            isCollapsed = !detailState.expandedFolders.contains(node.fullPath),
                             onToggleFolder = { onToggleFolder(node.fullPath) },
                             onFileClick = { onFileClick(node) }
                         )
@@ -1843,6 +1843,90 @@ private fun FilePreviewDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Tutup")
+            }
+        }
+    )
+}
+
+@Composable
+private fun EditRepoDialog(
+    repo: com.argithupash.app.data.model.GitHubRepo,
+    isUpdating: Boolean,
+    isDeleting: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (newName: String, newDesc: String, isPrivate: Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    var name by remember { mutableStateOf(repo.name) }
+    var description by remember { mutableStateOf(repo.description ?: "") }
+    var isPrivate by remember { mutableStateOf(repo.private) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isUpdating && !isDeleting) onDismiss() },
+        title = { Text("Pengaturan Repository", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nama Repository") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Deskripsi") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Repository Private")
+                    Switch(
+                        checked = isPrivate,
+                        onCheckedChange = { isPrivate = it }
+                    )
+                }
+                HorizontalDivider()
+                if (!confirmDelete) {
+                    OutlinedButton(
+                        onClick = { confirmDelete = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DiffDeletedRed),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Hapus Repository Ini")
+                    }
+                } else {
+                    Button(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.buttonColors(containerColor = DiffDeletedRed),
+                        enabled = !isDeleting,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isDeleting) "Menghapus..." else "Konfirmasi Hapus Permanen")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name.trim(), description.trim(), isPrivate) },
+                enabled = name.isNotBlank() && !isUpdating && !isDeleting
+            ) {
+                Text(if (isUpdating) "Menyimpan..." else "Simpan")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isUpdating && !isDeleting
+            ) {
+                Text("Batal")
             }
         }
     )

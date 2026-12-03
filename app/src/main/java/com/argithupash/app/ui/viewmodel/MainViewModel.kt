@@ -96,7 +96,7 @@ data class RepoDetailUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val tokenManager = TokenManager(application.applicationContext)
-    private val apiService = RetrofitClient.createGitHubService(tokenManager)
+    private val apiService = RetrofitClient.createService(tokenManager)
     private val repository = GitHubRepository(apiService, tokenManager)
 
     private val _authState = MutableStateFlow(AuthUiState())
@@ -875,7 +875,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(isScanningLocal = true, statusBanner = null)
             }
             try {
-                val (folderName, localFiles) = LocalFolderScanner.scanFolder(context, treeUri)
+                val (folderName, localFiles) = LocalFolderScanner.scanTreeUri(context, treeUri)
                 val remoteBlobs = _repoDetailState.value.treeNodes.filter { !it.isFolder }
                 val remoteMap = remoteBlobs.associateBy { it.fullPath }
                 val localMap = localFiles.associateBy { it.relativePath }
