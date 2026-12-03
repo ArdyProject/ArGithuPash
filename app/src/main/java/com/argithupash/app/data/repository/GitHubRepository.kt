@@ -255,7 +255,7 @@ class GitHubRepository(
 
             val filteredText = if (matchedIndices.isNotEmpty()) {
                 matchedIndices.sorted().joinToString("\n") { idx ->
-                    val cleanLine = allLines[idx].replace(Regex("^\d{4}-\d{2}-\d{2}T[0-9:.]+Z\s*"), "")
+                    val cleanLine = allLines[idx].replace(Regex("""^\d{4}-\d{2}-\d{2}T[0-9:.]+Z\s*"""), "")
                     "L${idx + 1}: $cleanLine"
                 }
             } else {
@@ -263,7 +263,7 @@ class GitHubRepository(
             }
 
             val tailLines = allLines.takeLast(120).joinToString("\n") { line ->
-                line.replace(Regex("^\d{4}-\d{2}-\d{2}T[0-9:.]+Z\s*"), "")
+                line.replace(Regex("""^\d{4}-\d{2}-\d{2}T[0-9:.]+Z\s*"""), "")
             }
 
             Result.success(
