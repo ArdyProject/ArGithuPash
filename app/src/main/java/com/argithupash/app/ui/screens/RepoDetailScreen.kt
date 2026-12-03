@@ -42,7 +42,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.AlertDialog
@@ -71,6 +76,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -121,7 +128,14 @@ fun RepoDetailScreen(
     onToggleDiffItem: (String) -> Unit,
     onToggleAllDeleted: (Boolean) -> Unit,
     onCommitMessageChange: (String) -> Unit,
-    onPushClick: () -> Unit
+    onPushClick: () -> Unit,
+    onOpenRepoSettings: () -> Unit,
+    onDismissRepoSettings: () -> Unit,
+    onSaveRepoSettings: (newName: String, description: String, isPrivate: Boolean) -> Unit,
+    onClearRepoSettingsBanner: () -> Unit,
+    onOpenDeleteRepoConfirm: () -> Unit,
+    onDismissDeleteRepoConfirm: () -> Unit,
+    onConfirmDeleteRepo: () -> Unit
 ) {
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
     val clipboardManager = LocalClipboardManager.current
@@ -371,6 +385,29 @@ fun RepoDetailScreen(
         )
     }
 
+    // 4. Repository Settings Dialog (Rename, Visibility, Description, Delete)
+    if (uiState.showRepoSettingsDialog) {
+        RepoSettingsDialog(
+            repo = repo,
+            isUpdating = uiState.isUpdatingRepo,
+            errorMessage = uiState.repoSettingsError,
+            onDismiss = onDismissRepoSettings,
+            onSave = onSaveRepoSettings,
+            onRequestDelete = onOpenDeleteRepoConfirm
+        )
+    }
+
+    // 5. Delete Repository Confirmation Dialog
+    if (uiState.showDeleteRepoConfirmDialog) {
+        DeleteRepositoryConfirmDialog(
+            repo = repo,
+            isDeleting = uiState.isDeletingRepo,
+            errorMessage = uiState.deleteRepoError,
+            onDismiss = onDismissDeleteRepoConfirm,
+            onConfirmDelete = onConfirmDeleteRepo
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -420,6 +457,12 @@ fun RepoDetailScreen(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
+                    IconButton(onClick = onOpenRepoSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Pengaturan Repository"
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -432,6 +475,42 @@ fun RepoDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            if (!uiState.repoSettingsBanner.isNullOrBlank()) {
+                Surface(
+                    color = GhAccentGreen.copy(alpha = 0.16f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = GhAccentGreen,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = uiState.repoSettingsBanner,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = GhAccentGreen,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onClearRepoSettingsBanner, modifier = Modifier.size(22.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Tutup",
+                                tint = GhAccentGreen,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             TabRow(
                 selectedTabIndex = selectedSubTab,
                 containerColor = MaterialTheme.colorScheme.surface
@@ -806,7 +885,14 @@ private fun PushFolderTab(
     onToggleDiffItem: (String) -> Unit,
     onToggleAllDeleted: (Boolean) -> Unit,
     onCommitMessageChange: (String) -> Unit,
-    onPushClick: () -> Unit
+    onPushClick: () -> Unit,
+    onOpenRepoSettings: () -> Unit,
+    onDismissRepoSettings: () -> Unit,
+    onSaveRepoSettings: (newName: String, description: String, isPrivate: Boolean) -> Unit,
+    onClearRepoSettingsBanner: () -> Unit,
+    onOpenDeleteRepoConfirm: () -> Unit,
+    onDismissDeleteRepoConfirm: () -> Unit,
+    onConfirmDeleteRepo: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -1223,4 +1309,364 @@ private fun DiffChangeRow(
             }
         }
     }
+}
+
+
+@Composable
+private fun RepoSettingsDialog(
+    repo: GitHubRepo,
+    isUpdating: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onSave: (newName: String, description: String, isPrivate: Boolean) -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    var repoName by remember(repo.id, repo.name) { mutableStateOf(repo.name) }
+    var description by remember(repo.id, repo.description) { mutableStateOf(repo.description ?: "") }
+    var isPrivate by remember(repo.id, repo.private) { mutableStateOf(repo.private) }
+
+    val sanitizedName = repoName.trim().replace(" ", "-")
+    val hasChanges = sanitizedName != repo.name ||
+        description.trim() != (repo.description ?: "").trim() ||
+        isPrivate != repo.private
+
+    AlertDialog(
+        onDismissRequest = { if (!isUpdating) onDismiss() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Pengaturan Repository",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = repoName,
+                    onValueChange = { repoName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isUpdating,
+                    singleLine = true,
+                    label = { Text("Nama Repository") },
+                    shape = RoundedCornerShape(10.dp)
+                )
+
+                if (sanitizedName.isNotEmpty() && sanitizedName != repoName) {
+                    Text(
+                        text = "Nama di GitHub: $sanitizedName",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isUpdating,
+                    maxLines = 3,
+                    label = { Text("Deskripsi") },
+                    placeholder = { Text("Tambahkan deskripsi repository...") },
+                    shape = RoundedCornerShape(10.dp)
+                )
+
+                Column {
+                    Text(
+                        text = "Visibilitas Repository",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !isPrivate,
+                            onClick = { if (!isUpdating) isPrivate = false },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Public,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("Public") }
+                        )
+                        FilterChip(
+                            selected = isPrivate,
+                            onClick = { if (!isUpdating) isPrivate = true },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("Private") }
+                        )
+                    }
+                    if (isPrivate != repo.private) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (isPrivate) {
+                                "Repository akan diubah menjadi Private (hanya kamu yang bisa melihat)."
+                            } else {
+                                "Perhatian: Repository akan menjadi Public dan dapat dilihat semua orang."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = GhAccentOrange
+                        )
+                    }
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                // Danger Zone
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = GhAccentRed.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, GhAccentRed.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = GhAccentRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Zona Berbahaya",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = GhAccentRed
+                            )
+                        }
+                        Text(
+                            text = "Hapus repository ini secara permanen beserta seluruh riwayat commit dan workflow.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onRequestDelete,
+                            enabled = !isUpdating,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, GhAccentRed)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = null,
+                                tint = GhAccentRed,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Hapus Repository",
+                                color = GhAccentRed,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(repoName, description, isPrivate) },
+                enabled = !isUpdating && sanitizedName.isNotEmpty() && hasChanges,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                )
+            ) {
+                if (isUpdating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onSecondary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Menyimpan...")
+                } else {
+                    Text("Simpan", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isUpdating
+            ) {
+                Text("Batal")
+            }
+        }
+    )
+}
+
+@Composable
+private fun DeleteRepositoryConfirmDialog(
+    repo: GitHubRepo,
+    isDeleting: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    var confirmInput by remember { mutableStateOf("") }
+    val isNameMatched = confirmInput.trim() == repo.name
+
+    AlertDialog(
+        onDismissRequest = { if (!isDeleting) onDismiss() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = GhAccentRed
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Hapus Repository Permanen?",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = GhAccentRed
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Tindakan ini tidak dapat dibatalkan. Seluruh kode, branch, dan artifact pada ${repo.fullName} akan dihapus permanen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = "Ketik '${repo.name}' untuk konfirmasi:",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = FontFamily.Monospace
+                    )
+                )
+
+                OutlinedTextField(
+                    value = confirmInput,
+                    onValueChange = { confirmInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isDeleting,
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = repo.name,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                )
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                enabled = !isDeleting && isNameMatched,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GhAccentRed,
+                    contentColor = Color.White
+                )
+            ) {
+                if (isDeleting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Menghapus...")
+                } else {
+                    Text("Hapus Permanen", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isDeleting
+            ) {
+                Text("Batal")
+            }
+        }
+    )
 }

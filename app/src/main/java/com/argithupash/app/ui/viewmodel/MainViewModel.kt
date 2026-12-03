@@ -46,12 +46,26 @@ data class AppUiState(
     val searchQuery: String = "",
     val visibilityFilter: RepoVisibilityFilter = RepoVisibilityFilter.ALL,
 
+    // Create Repository Dialog
+    val showCreateRepoDialog: Boolean = false,
+    val isCreatingRepo: Boolean = false,
+    val createRepoError: String? = null,
+
     // Selected Repository & Directory Tree
     val selectedRepo: GitHubRepo? = null,
     val treeNodes: List<TreeNodeUi> = emptyList(),
     val collapsedFolders: Set<String> = emptySet(),
     val isLoadingTree: Boolean = false,
     val treeError: String? = null,
+
+    // Repository Settings & Delete Management
+    val showRepoSettingsDialog: Boolean = false,
+    val isUpdatingRepo: Boolean = false,
+    val repoSettingsError: String? = null,
+    val repoSettingsBanner: String? = null,
+    val showDeleteRepoConfirmDialog: Boolean = false,
+    val isDeletingRepo: Boolean = false,
+    val deleteRepoError: String? = null,
 
     // File Preview Dialog
     val previewFileName: String? = null,
@@ -212,6 +226,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(visibilityFilter = filter) }
     }
 
+    fun openCreateRepoDialog() {
+        _uiState.update {
+            it.copy(
+                showCreateRepoDialog = true,
+                createRepoError = null
+            )
+        }
+    }
+
+    fun dismissCreateRepoDialog() {
+        if (_uiState.value.isCreatingRepo) return
+        _uiState.update {
+            it.copy(
+                showCreateRepoDialog = false,
+                createRepoError = null
+            )
+        }
+    }
+
+    fun createNewRepository(
+        name: String,
+        description: String,
+        isPrivate: Boolean,
+        autoInit: Boolean,
+        gitignoreTemplate: String?,
+        openAfterCreate: Boolean = true
+    ) {
+        if (_uiState.value.isCreatingRepo) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCreatingRepo = true,
+                    createRepoError = null
+                )
+            }
+            val result = repository.createRepository(
+                name = name,
+                description = description,
+                isPrivate = isPrivate,
+                autoInit = autoInit,
+                gitignoreTemplate = gitignoreTemplate
+            )
+            result.fold(
+                onSuccess = { newRepo ->
+                    _uiState.update { state ->
+                        val updatedList = listOf(newRepo) + state.repositories.filterNot { it.id == newRepo.id }
+                        state.copy(
+                            repositories = updatedList,
+                            showCreateRepoDialog = false,
+                            isCreatingRepo = false,
+                            createRepoError = null
+                        )
+                    }
+                    if (openAfterCreate) {
+                        openRepository(newRepo)
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isCreatingRepo = false,
+                            createRepoError = error.message ?: "Gagal membuat repository."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun openRepository(repo: GitHubRepo) {
         _uiState.update {
             it.copy(
@@ -222,6 +305,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 workflowRuns = emptyList(),
                 workflowError = null,
                 workflowStatusBanner = null,
+                showRepoSettingsDialog = false,
+                repoSettingsError = null,
+                repoSettingsBanner = null,
+                showDeleteRepoConfirmDialog = false,
+                deleteRepoError = null,
                 selectedFolderUri = null,
                 selectedFolderName = null,
                 scannedLocalFiles = emptyList(),
@@ -242,6 +330,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedRepo = null,
                 treeNodes = emptyList(),
                 collapsedFolders = emptySet(),
+                showRepoSettingsDialog = false,
+                repoSettingsError = null,
+                repoSettingsBanner = null,
+                showDeleteRepoConfirmDialog = false,
+                deleteRepoError = null,
                 previewFileName = null,
                 previewFileContent = null,
                 selectedFolderUri = null,
@@ -249,6 +342,147 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 scannedLocalFiles = emptyList(),
                 diffChanges = emptyList(),
                 pushResultMessage = null
+            )
+        }
+    }
+
+    // --- Repository Settings (Rename, Visibility, Description, Delete) ---
+
+    fun openRepoSettingsDialog() {
+        _uiState.update {
+            it.copy(
+                showRepoSettingsDialog = true,
+                repoSettingsError = null
+            )
+        }
+    }
+
+    fun dismissRepoSettingsDialog() {
+        if (_uiState.value.isUpdatingRepo) return
+        _uiState.update {
+            it.copy(
+                showRepoSettingsDialog = false,
+                repoSettingsError = null
+            )
+        }
+    }
+
+    fun clearRepoSettingsBanner() {
+        _uiState.update { it.copy(repoSettingsBanner = null) }
+    }
+
+    fun updateRepositorySettings(
+        newName: String,
+        description: String,
+        isPrivate: Boolean
+    ) {
+        val currentRepo = _uiState.value.selectedRepo ?: return
+        if (_uiState.value.isUpdatingRepo) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isUpdatingRepo = true,
+                    repoSettingsError = null
+                )
+            }
+
+            val result = repository.updateRepository(
+                owner = currentRepo.owner.login,
+                currentRepoName = currentRepo.name,
+                newName = newName,
+                description = description,
+                isPrivate = isPrivate
+            )
+
+            result.fold(
+                onSuccess = { updatedRepo ->
+                    _uiState.update { state ->
+                        val updatedRepos = state.repositories.map { item ->
+                            if (item.id == updatedRepo.id) updatedRepo else item
+                        }
+                        state.copy(
+                            repositories = updatedRepos,
+                            selectedRepo = updatedRepo,
+                            showRepoSettingsDialog = false,
+                            isUpdatingRepo = false,
+                            repoSettingsError = null,
+                            repoSettingsBanner = "Pengaturan '${updatedRepo.name}' berhasil disimpan."
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingRepo = false,
+                            repoSettingsError = error.message ?: "Gagal memperbarui pengaturan repository."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun openDeleteRepoConfirmDialog() {
+        _uiState.update {
+            it.copy(
+                showRepoSettingsDialog = false,
+                showDeleteRepoConfirmDialog = true,
+                deleteRepoError = null
+            )
+        }
+    }
+
+    fun dismissDeleteRepoConfirmDialog() {
+        if (_uiState.value.isDeletingRepo) return
+        _uiState.update {
+            it.copy(
+                showDeleteRepoConfirmDialog = false,
+                deleteRepoError = null
+            )
+        }
+    }
+
+    fun deleteCurrentRepository() {
+        val currentRepo = _uiState.value.selectedRepo ?: return
+        if (_uiState.value.isDeletingRepo) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDeletingRepo = true,
+                    deleteRepoError = null
+                )
+            }
+
+            val result = repository.deleteRepository(
+                owner = currentRepo.owner.login,
+                repoName = currentRepo.name
+            )
+
+            result.fold(
+                onSuccess = {
+                    _uiState.update { state ->
+                        state.copy(
+                            repositories = state.repositories.filterNot { it.id == currentRepo.id },
+                            selectedRepo = null,
+                            treeNodes = emptyList(),
+                            collapsedFolders = emptySet(),
+                            showRepoSettingsDialog = false,
+                            showDeleteRepoConfirmDialog = false,
+                            isDeletingRepo = false,
+                            deleteRepoError = null
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isDeletingRepo = false,
+                            deleteRepoError = error.message ?: "Gagal menghapus repository."
+                        )
+                    }
+                }
             )
         }
     }

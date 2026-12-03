@@ -43,6 +43,22 @@ data class GitHubRepo(
     val owner: RepoOwner
 )
 
+data class CreateRepoRequest(
+    val name: String,
+    val description: String? = null,
+    val private: Boolean = false,
+    @SerializedName("auto_init")
+    val autoInit: Boolean = true,
+    @SerializedName("gitignore_template")
+    val gitignoreTemplate: String? = null
+)
+
+data class UpdateRepoRequest(
+    val name: String? = null,
+    val description: String? = null,
+    val private: Boolean? = null
+)
+
 data class RepoOwner(
     val login: String,
     @SerializedName("avatar_url")

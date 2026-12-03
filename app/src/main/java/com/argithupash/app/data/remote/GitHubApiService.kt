@@ -4,6 +4,7 @@ import com.argithupash.app.data.model.CreateBlobRequest
 import com.argithupash.app.data.model.CreateBlobResponse
 import com.argithupash.app.data.model.CreateCommitRequest
 import com.argithupash.app.data.model.CreateCommitResponse
+import com.argithupash.app.data.model.CreateRepoRequest
 import com.argithupash.app.data.model.CreateTreeRequest
 import com.argithupash.app.data.model.CreateTreeResponse
 import com.argithupash.app.data.model.FileContentResponse
@@ -15,12 +16,14 @@ import com.argithupash.app.data.model.GitTreeResponse
 import com.argithupash.app.data.model.PutFileContentRequest
 import com.argithupash.app.data.model.PutFileContentResponse
 import com.argithupash.app.data.model.UpdateRefRequest
+import com.argithupash.app.data.model.UpdateRepoRequest
 import com.argithupash.app.data.model.WorkflowArtifactsResponse
 import com.argithupash.app.data.model.WorkflowJobsResponse
 import com.argithupash.app.data.model.WorkflowRunsResponse
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
@@ -46,6 +49,24 @@ interface GitHubApiService {
         @Query("per_page") perPage: Int = 100,
         @Query("affiliation") affiliation: String = "owner,collaborator,organization_member"
     ): Response<List<GitHubRepo>>
+
+    @POST("user/repos")
+    suspend fun createRepository(
+        @Body body: CreateRepoRequest
+    ): Response<GitHubRepo>
+
+    @PATCH("repos/{owner}/{repo}")
+    suspend fun updateRepository(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: UpdateRepoRequest
+    ): Response<GitHubRepo>
+
+    @DELETE("repos/{owner}/{repo}")
+    suspend fun deleteRepository(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String
+    ): Response<Unit>
 
     @GET("repos/{owner}/{repo}/git/trees/{tree_sha}")
     suspend fun getRepositoryTree(

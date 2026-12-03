@@ -8,6 +8,7 @@ import android.util.Base64
 import com.argithupash.app.data.local.TokenManager
 import com.argithupash.app.data.model.CreateBlobRequest
 import com.argithupash.app.data.model.CreateCommitRequest
+import com.argithupash.app.data.model.CreateRepoRequest
 import com.argithupash.app.data.model.CreateTreeEntry
 import com.argithupash.app.data.model.CreateTreeRequest
 import com.argithupash.app.data.model.DiffChangeItem
@@ -18,6 +19,7 @@ import com.argithupash.app.data.model.GitTreeItem
 import com.argithupash.app.data.model.PutFileContentRequest
 import com.argithupash.app.data.model.TreeNodeUi
 import com.argithupash.app.data.model.UpdateRefRequest
+import com.argithupash.app.data.model.UpdateRepoRequest
 import com.argithupash.app.data.model.WorkflowArtifact
 import com.argithupash.app.data.model.WorkflowRun
 import com.argithupash.app.data.remote.GitHubApiService
@@ -85,6 +87,105 @@ class GitHubRepository(
             }
         } catch (e: Exception) {
             Result.failure(Exception("Koneksi bermasalah: ${e.localizedMessage}"))
+        }
+    }
+
+    suspend fun createRepository(
+        name: String,
+        description: String?,
+        isPrivate: Boolean,
+        autoInit: Boolean,
+        gitignoreTemplate: String?
+    ): Result<GitHubRepo> {
+        val cleanName = name.trim().replace(" ", "-")
+        if (cleanName.isBlank()) {
+            return Result.failure(IllegalArgumentException("Nama repository tidak boleh kosong."))
+        }
+
+        return try {
+            val response = apiService.createRepository(
+                CreateRepoRequest(
+                    name = cleanName,
+                    description = description?.trim()?.takeIf { it.isNotBlank() },
+                    private = isPrivate,
+                    autoInit = autoInit,
+                    gitignoreTemplate = gitignoreTemplate?.takeIf { it.isNotBlank() }
+                )
+            )
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!)
+            } else {
+                val msg = when (response.code()) {
+                    401 -> "Sesi tidak valid (401 Unauthorized)."
+                    403 -> "Token tidak memiliki izin membuat repository (pastikan scope 'repo' aktif)."
+                    422 -> "Nama repository '$cleanName' sudah digunakan atau tidak valid (422)."
+                    else -> "Gagal membuat repository (HTTP ${response.code()})."
+                }
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Gagal terhubung ke GitHub: ${e.localizedMessage ?: "Periksa koneksi internet"}"))
+        }
+    }
+
+    suspend fun updateRepository(
+        owner: String,
+        currentRepoName: String,
+        newName: String,
+        description: String,
+        isPrivate: Boolean
+    ): Result<GitHubRepo> {
+        val cleanName = newName.trim().replace(" ", "-")
+        if (cleanName.isBlank()) {
+            return Result.failure(IllegalArgumentException("Nama repository tidak boleh kosong."))
+        }
+
+        return try {
+            val response = apiService.updateRepository(
+                owner = owner,
+                repo = currentRepoName,
+                body = UpdateRepoRequest(
+                    name = cleanName,
+                    description = description.trim(),
+                    private = isPrivate
+                )
+            )
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!)
+            } else {
+                val msg = when (response.code()) {
+                    401 -> "Sesi tidak valid (401 Unauthorized)."
+                    403 -> "Token tidak memiliki izin mengubah repository (pastikan scope 'repo' aktif)."
+                    404 -> "Repository tidak ditemukan atau kamu bukan admin repository ini (404)."
+                    422 -> "Nama repository '$cleanName' sudah dipakai atau tidak valid (422)."
+                    else -> "Gagal memperbarui repository (HTTP ${response.code()})."
+                }
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Gagal terhubung ke GitHub: ${e.localizedMessage ?: "Periksa koneksi internet"}"))
+        }
+    }
+
+    suspend fun deleteRepository(
+        owner: String,
+        repoName: String
+    ): Result<Unit> {
+        return try {
+            val response = apiService.deleteRepository(owner = owner, repo = repoName)
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val msg = when (response.code()) {
+                    401 -> "Sesi tidak valid (401 Unauthorized)."
+                    403 -> "Akses ditolak (403): Pastikan Classic Token mencentang scope 'delete_repo' di GitHub!"
+                    404 -> "Repository tidak ditemukan atau kamu tidak memiliki hak hapus (404)."
+                    else -> "Gagal menghapus repository (HTTP ${response.code()})."
+                }
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Gagal terhubung ke GitHub: ${e.localizedMessage ?: "Periksa koneksi internet"}"))
         }
     }
 

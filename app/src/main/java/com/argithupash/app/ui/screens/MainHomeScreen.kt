@@ -59,7 +59,16 @@ fun MainHomeScreen(
             onToggleDiffItem = { path -> viewModel.toggleDiffItemSelection(path) },
             onToggleAllDeleted = { selected -> viewModel.setAllDeletedSelected(selected) },
             onCommitMessageChange = { msg -> viewModel.updateCommitMessage(msg) },
-            onPushClick = { viewModel.executePushToGitHub() }
+            onPushClick = { viewModel.executePushToGitHub() },
+            onOpenRepoSettings = { viewModel.openRepoSettingsDialog() },
+            onDismissRepoSettings = { viewModel.dismissRepoSettingsDialog() },
+            onSaveRepoSettings = { newName, desc, isPrivate ->
+                viewModel.updateRepositorySettings(newName, desc, isPrivate)
+            },
+            onClearRepoSettingsBanner = { viewModel.clearRepoSettingsBanner() },
+            onOpenDeleteRepoConfirm = { viewModel.openDeleteRepoConfirmDialog() },
+            onDismissDeleteRepoConfirm = { viewModel.dismissDeleteRepoConfirmDialog() },
+            onConfirmDeleteRepo = { viewModel.deleteCurrentRepository() }
         )
         return
     }
@@ -116,7 +125,19 @@ fun MainHomeScreen(
                     onSearchChange = { viewModel.updateSearchQuery(it) },
                     onFilterChange = { viewModel.updateVisibilityFilter(it) },
                     onRefresh = { viewModel.refreshRepositories() },
-                    onRepoClick = { repo -> viewModel.openRepository(repo) }
+                    onRepoClick = { repo -> viewModel.openRepository(repo) },
+                    onOpenCreateRepo = { viewModel.openCreateRepoDialog() },
+                    onDismissCreateRepo = { viewModel.dismissCreateRepoDialog() },
+                    onConfirmCreateRepo = { name, desc, isPrivate, autoInit, gitignore, openAfter ->
+                        viewModel.createNewRepository(
+                            name = name,
+                            description = desc,
+                            isPrivate = isPrivate,
+                            autoInit = autoInit,
+                            gitignoreTemplate = gitignore,
+                            openAfterCreate = openAfter
+                        )
+                    }
                 )
                 1 -> AboutScreen(
                     uiState = uiState,

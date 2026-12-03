@@ -273,7 +273,7 @@ fun AboutScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "ArGithuPash v1.1.0 — Native Android GitHub Client untuk manajemen repository, inspeksi struktur direktori, push folder lokal dengan diff SHA-1, download artifact APK workflow, dan analisis log error.",
+                        text = "ArGithuPash v1.3.0 — Native Android GitHub Client untuk manajemen repository, inspeksi struktur direktori, push folder lokal dengan diff SHA-1, download artifact APK workflow, dan analisis log error.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
