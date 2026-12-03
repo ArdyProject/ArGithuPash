@@ -1,14 +1,15 @@
-# ArGithuPash
+# ArGithuPash (v1.4.0)
 
-Aplikasi Native Android (Kotlin + Jetpack Compose) untuk mengelola repository GitHub langsung dari HP:
-- **One-Time Login (GitHub Classic Token):** Token disimpan secara terenkripsi menggunakan `EncryptedSharedPreferences`.
-- **Daftar Repository:** Pencarian real-time, filter Public/Private, info branch utama, dan bahasa pemrograman.
-- **Pohon Direktori Interaktif (Directory Tree):** Struktur folder & file hierarkis dengan expand/collapse folder serta pratinjau isi kode.
-- **Select Folder & Multi-File Push:** Pilih folder lokal Android via Storage Access Framework (SAF), deteksi otomatis perubahan **Added / Modified / Deleted** menggunakan Git Blob SHA-1, lalu push semua perubahan dalam 1 commit via GitHub Git Data API.
-- **Monitor Workflow APK & Log Error:** Lihat status build GitHub Actions, **download artifact APK** langsung lewat Android DownloadManager, dan filter baris error dari log workflow yang gagal.
-- **Tab About Akun GitHub:** Informasi profil akun, statistik repo, status token, dan opsi ganti token/logout.
+Aplikasi Android Native (Kotlin + Jetpack Compose) untuk manajemen repository GitHub secara langsung dari perangkat Android.
 
-## Cara Build APK Otomatis di GitHub
-1. Buat repository baru di GitHub.
-2. Upload seluruh isi folder project `ArGithuPash` ini ke repository tersebut (termasuk folder `.github/workflows/build.yml`).
-3. GitHub Actions akan otomatis berjalan dan menghasilkan file `app-debug.apk` di bagian **Artifacts**.
+## Developer Info
+- **Nama:** ARDY LASRO GANDA SIHOMBING
+- **GitHub:** [@ArdyProject](https://github.com/ArdyProject)
+
+## Fitur Utama
+1. **Ikon Aplikasi GitHub + Badge `Ar`**: Adaptive Launcher Icon Android (`mipmap-anydpi-v26` & fallback API 24+) dengan logo GitHub dan lencana `Ar`.
+2. **Animated Loading / Splash Screen**: Layar pembuka bergerak dengan animasi radar pulse, orbital ring, dan transisi halus.
+3. **Download Repository ZIP**: Unduh seluruh source code repository (branch aktif) langsung ke folder `Download` perangkat dalam 1 klik.
+4. **History Commit & File Diff**: Lihat riwayat commit lengkap beserta author, waktu, short SHA (1-tap copy), serta detail file yang berubah (`+additions / -deletions`).
+5. **GitHub Copilot AI Assistant**: Chat AI langsung di dalam repository (mendukung konteks struktur file, lampiran file kode, serta analisa otomatis log error build GitHub Actions).
+6. **Smart Push Folder & GitHub Actions APK Downloader**: Pindai folder lokal dengan kalkulasi Git SHA-1 diff, push banyak file dalam 1 commit atomik, cek log error build, dan unduh artifact APK.

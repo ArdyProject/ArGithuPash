@@ -92,6 +92,55 @@ data class FileContentResponse(
     val htmlUrl: String?
 )
 
+// --- Commit History Models ---
+
+data class CommitListItem(
+    val sha: String,
+    @SerializedName("html_url")
+    val htmlUrl: String?,
+    val commit: CommitCoreInfo,
+    val author: CommitUserBrief?
+)
+
+data class CommitCoreInfo(
+    val message: String,
+    val author: CommitAuthorInfo?
+)
+
+data class CommitAuthorInfo(
+    val name: String?,
+    val email: String?,
+    val date: String?
+)
+
+data class CommitUserBrief(
+    val login: String?,
+    @SerializedName("avatar_url")
+    val avatarUrl: String?
+)
+
+data class CommitDetailResponse(
+    val sha: String,
+    val commit: CommitCoreInfo,
+    val author: CommitUserBrief?,
+    val stats: CommitStats?,
+    val files: List<CommitChangedFile>? = emptyList()
+)
+
+data class CommitStats(
+    val total: Int = 0,
+    val additions: Int = 0,
+    val deletions: Int = 0
+)
+
+data class CommitChangedFile(
+    val filename: String,
+    val status: String?,
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    val changes: Int = 0
+)
+
 // --- GitHub Actions Workflows, Artifacts & Jobs ---
 
 data class WorkflowRunsResponse(
@@ -104,8 +153,8 @@ data class WorkflowRunsResponse(
 data class WorkflowRun(
     val id: Long,
     val name: String?,
-    val status: String?,      // queued, in_progress, completed
-    val conclusion: String?,  // success, failure, cancelled, skipped
+    val status: String?,
+    val conclusion: String?,
     @SerializedName("head_branch")
     val headBranch: String?,
     @SerializedName("created_at")
@@ -157,7 +206,7 @@ data class WorkflowStep(
     val number: Int
 )
 
-// --- Git Low-Level Data API Models for Multi-File Commit Push ---
+// --- Git Low-Level Data API Models ---
 
 data class GitRefResponse(
     val ref: String,
@@ -199,7 +248,7 @@ data class CreateTreeEntry(
     val path: String,
     val mode: String = "100644",
     val type: String = "blob",
-    val sha: String? // null signals GitHub Tree API to delete this file
+    val sha: String?
 )
 
 data class CreateTreeResponse(
@@ -263,3 +312,19 @@ data class DiffChangeItem(
     val remoteSha: String?,
     val selected: Boolean = true
 )
+
+// --- GitHub Copilot Chat Models ---
+
+data class CopilotChatMessage(
+    val id: String,
+    val isUser: Boolean,
+    val content: String,
+    val attachedFileName: String? = null,
+    val isError: Boolean = false
+)
+
+enum class CopilotModelOption(val modelId: String, val label: String) {
+    GPT_4O_MINI("openai/gpt-4o-mini", "GPT-4o Mini"),
+    GPT_4O("openai/gpt-4o", "GPT-4o"),
+    O3_MINI("openai/o3-mini", "o3-mini")
+}

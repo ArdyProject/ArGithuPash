@@ -6,6 +6,10 @@ import android.net.Uri
 import android.os.Environment
 import android.util.Base64
 import com.argithupash.app.data.local.TokenManager
+import com.argithupash.app.data.model.CommitDetailResponse
+import com.argithupash.app.data.model.CommitListItem
+import com.argithupash.app.data.model.CopilotChatMessage
+import com.argithupash.app.data.model.CopilotModelOption
 import com.argithupash.app.data.model.CreateBlobRequest
 import com.argithupash.app.data.model.CreateCommitRequest
 import com.argithupash.app.data.model.CreateRepoRequest
@@ -24,8 +28,17 @@ import com.argithupash.app.data.model.WorkflowArtifact
 import com.argithupash.app.data.model.WorkflowRun
 import com.argithupash.app.data.remote.GitHubApiService
 import com.argithupash.app.data.remote.RetrofitClient
+import com.google.gson.Gson
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 
 data class WorkflowErrorLogResult(
     val jobName: String,
@@ -38,6 +51,14 @@ class GitHubRepository(
     private val apiService: GitHubApiService,
     private val tokenManager: TokenManager
 ) {
+
+    private val copilotHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
 
     suspend fun loginAndSaveToken(rawToken: String): Result<GitHubUser> {
         val cleanToken = rawToken.trim()
@@ -189,6 +210,86 @@ class GitHubRepository(
         }
     }
 
+    /**
+     * Downloads the full source code ZIP archive of a repository branch
+     * via Android's DownloadManager.
+     */
+    suspend fun downloadRepositoryZip(
+        context: Context,
+        owner: String,
+        repoName: String,
+        branch: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val token = tokenManager.getToken()
+                ?: return@withContext Result.failure(Exception("Token tidak ditemukan. Silakan login ulang."))
+
+            val zipballApiUrl = "https://api.github.com/repos/$owner/$repoName/zipball/$branch"
+            val resolvedUrl = RetrofitClient.resolveArtifactRedirectUrl(
+                archiveDownloadUrl = zipballApiUrl,
+                token = token
+            )
+
+            val sanitizedRepo = repoName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val sanitizedBranch = branch.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val fileName = "${sanitizedRepo}-${sanitizedBranch}.zip"
+
+            val request = DownloadManager.Request(Uri.parse(resolvedUrl)).apply {
+                setTitle(fileName)
+                setDescription("Mengunduh source code ZIP $owner/$repoName ($branch)")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setMimeType("application/zip")
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                if (resolvedUrl == zipballApiUrl) {
+                    addRequestHeader("Authorization", "Bearer $token")
+                    addRequestHeader("Accept", "application/vnd.github+json")
+                }
+            }
+
+            val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            downloadManager.enqueue(request)
+            Result.success(fileName)
+        } catch (e: Exception) {
+            Result.failure(Exception("Gagal mengunduh ZIP repository: ${e.localizedMessage}"))
+        }
+    }
+
+    suspend fun fetchCommitHistory(
+        owner: String,
+        repo: String,
+        branch: String
+    ): Result<List<CommitListItem>> {
+        return try {
+            val response = apiService.getRepositoryCommits(owner, repo, branch, perPage = 35)
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!)
+            } else if (response.code() == 409 || response.code() == 404) {
+                Result.success(emptyList())
+            } else {
+                Result.failure(Exception("Gagal memuat riwayat commit (HTTP ${response.code()})"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error memuat commit: ${e.localizedMessage}"))
+        }
+    }
+
+    suspend fun fetchCommitDetail(
+        owner: String,
+        repo: String,
+        sha: String
+    ): Result<CommitDetailResponse> {
+        return try {
+            val response = apiService.getCommitDetail(owner, repo, sha)
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!)
+            } else {
+                Result.failure(Exception("Gagal memuat detail commit (HTTP ${response.code()})"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error detail commit: ${e.localizedMessage}"))
+        }
+    }
+
     suspend fun fetchDirectoryTree(owner: String, repo: String, branch: String): Result<List<TreeNodeUi>> {
         return try {
             val response = apiService.getRepositoryTree(owner, repo, branch, recursive = 1)
@@ -213,7 +314,7 @@ class GitHubRepository(
                 if (body.size > 512_000) {
                     return Result.success("// File terlalu besar untuk pratinjau langsung (${body.size / 1024} KB)")
                 }
-                val encoded = body.content?.replace("\n", "")?.replace("\n", "")
+                val encoded = body.content?.replace("\n", "")?.replace("\r", "")
                 if (!encoded.isNullOrBlank() && body.encoding == "base64") {
                     val decodedBytes = Base64.decode(encoded, Base64.DEFAULT)
                     Result.success(String(decodedBytes, Charsets.UTF_8))
@@ -255,10 +356,6 @@ class GitHubRepository(
         }
     }
 
-    /**
-     * Enqueues the GitHub Actions Artifact ZIP into Android's system DownloadManager
-     * so the user gets download progress & notification in the status bar.
-     */
     suspend fun enqueueArtifactDownload(
         context: Context,
         artifact: WorkflowArtifact,
@@ -297,10 +394,6 @@ class GitHubRepository(
         }
     }
 
-    /**
-     * Fetches job logs for a workflow run and filters out compiler/build errors
-     * so users immediately see the root cause without reading thousands of log lines.
-     */
     suspend fun fetchWorkflowErrorLogs(
         owner: String,
         repo: String,
@@ -360,7 +453,7 @@ class GitHubRepository(
                     "L${idx + 1}: $cleanLine"
                 }
             } else {
-                "Tidak ditemukan pola error spesifik. Periksa tab 'Semua Log' di bawah."
+                "Tidak ditemukan pola error spesifik. Periksa tab 'Log Terakhir' di bawah."
             }
 
             val tailLines = allLines.takeLast(120).joinToString("\n") { line ->
@@ -381,9 +474,126 @@ class GitHubRepository(
     }
 
     /**
-     * Pushes all selected Added, Modified, and Deleted changes in ONE atomic Git commit
-     * via GitHub's Git Low-Level Data API (handles both existing and brand-new empty repos).
+     * Queries GitHub Copilot / GitHub Models Chat Completions API using the user's GitHub Token,
+     * enriched with repository structure and optional attached source file context.
      */
+    suspend fun askGitHubCopilot(
+        repo: GitHubRepo,
+        treeNodes: List<TreeNodeUi>,
+        conversationHistory: List<CopilotChatMessage>,
+        userPrompt: String,
+        attachedFileName: String?,
+        attachedFileContent: String?,
+        modelOption: CopilotModelOption
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val token = tokenManager.getToken()
+            ?: return@withContext Result.failure(Exception("Token GitHub tidak ditemukan. Silakan login ulang."))
+
+        val fileSummary = treeNodes
+            .filter { !it.isFolder }
+            .take(80)
+            .joinToString("\n") { "- ${it.fullPath}" }
+
+        val systemPrompt = buildString {
+            appendLine("Kamu adalah GitHub Copilot AI Assistant yang terintegrasi di dalam aplikasi Android ArGithuPash.")
+            appendLine("Jawab dalam Bahasa Indonesia yang jelas, ringkas, praktis, dan berikan contoh kode yang siap pakai bila diminta.")
+            appendLine("Konteks Repository Saat Ini:")
+            appendLine("- Nama Repo: ${repo.fullName}")
+            appendLine("- Branch Utama: ${repo.defaultBranch}")
+            appendLine("- Bahasa Utama: ${repo.language ?: "Tidak terdeteksi"}")
+            appendLine("- Deskripsi: ${repo.description ?: "-"}")
+            if (fileSummary.isNotBlank()) {
+                appendLine("Daftar File Utama di Repository:")
+                appendLine(fileSummary)
+            }
+        }
+
+        val messagesArray = JsonArray().apply {
+            add(JsonObject().apply {
+                addProperty("role", "system")
+                addProperty("content", systemPrompt)
+            })
+
+            conversationHistory.filter { !it.isError }.takeLast(8).forEach { msg ->
+                add(JsonObject().apply {
+                    addProperty("role", if (msg.isUser) "user" else "assistant")
+                    addProperty("content", msg.content)
+                })
+            }
+
+            val finalUserContent = buildString {
+                append(userPrompt.trim())
+                if (!attachedFileName.isNullOrBlank() && !attachedFileContent.isNullOrBlank()) {
+                    appendLine()
+                    appendLine()
+                    appendLine("--- Lampiran File: $attachedFileName ---")
+                    appendLine(attachedFileContent.take(14_000))
+                }
+            }
+
+            add(JsonObject().apply {
+                addProperty("role", "user")
+                addProperty("content", finalUserContent)
+            })
+        }
+
+        val endpoints = listOf(
+            "https://models.github.ai/inference/chat/completions" to modelOption.modelId,
+            "https://models.inference.ai.azure.com/chat/completions" to modelOption.modelId.substringAfter("/")
+        )
+
+        var lastErrorMsg = "Gagal menghubungi GitHub Copilot."
+
+        for ((endpointUrl, modelName) in endpoints) {
+            try {
+                val payload = JsonObject().apply {
+                    addProperty("model", modelName)
+                    add("messages", messagesArray)
+                    addProperty("temperature", 0.3)
+                    addProperty("max_tokens", 1800)
+                }
+
+                val requestBody = Gson().toJson(payload)
+                    .toRequestBody("application/json; charset=utf-8".toMediaType())
+
+                val request = Request.Builder()
+                    .url(endpointUrl)
+                    .header("Authorization", "Bearer $token")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Content-Type", "application/json")
+                    .post(requestBody)
+                    .build()
+
+                copilotHttpClient.newCall(request).execute().use { response ->
+                    val rawBody = response.body?.string().orEmpty()
+                    if (response.isSuccessful && rawBody.isNotBlank()) {
+                        val jsonObj = JsonParser.parseString(rawBody).asJsonObject
+                        val choices = jsonObj.getAsJsonArray("choices")
+                        if (choices != null && choices.size() > 0) {
+                            val content = choices[0].asJsonObject
+                                .getAsJsonObject("message")
+                                ?.get("content")
+                                ?.asString
+                            if (!content.isNullOrBlank()) {
+                                return@withContext Result.success(content.trim())
+                            }
+                        }
+                    } else {
+                        lastErrorMsg = when (response.code) {
+                            401, 403 -> "Token GitHub belum memiliki izin 'models:read' untuk GitHub Copilot / Models (HTTP ${response.code}).\n\nTips: Buat Fine-Grained Token atau aktifkan permission 'Models: Read-only' di pengaturan token GitHub kamu."
+                            429 -> "Batas permintaan (Rate Limit) GitHub Copilot tercapai. Coba lagi beberapa saat."
+                            else -> "GitHub Copilot mengembalikan status HTTP ${response.code}."
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                lastErrorMsg = "Koneksi ke GitHub Copilot gagal: ${e.localizedMessage ?: "Periksa jaringan"}"
+            }
+        }
+
+        Result.failure(Exception(lastErrorMsg))
+    }
+
     suspend fun pushChangesInSingleCommit(
         context: Context,
         owner: String,
@@ -404,7 +614,6 @@ class GitHubRepository(
             onProgress("Memeriksa status branch '$branch'...")
             var refResponse = apiService.getBranchRef(owner, repo, branch)
 
-            // Handle brand-new empty repository (0 commits yet) by initializing with the first Added file
             var remainingChanges = selectedChanges
             if (refResponse.code() == 404 || refResponse.code() == 409) {
                 val firstAdded = selectedChanges.firstOrNull { it.status == DiffStatus.ADDED && it.localFile != null }

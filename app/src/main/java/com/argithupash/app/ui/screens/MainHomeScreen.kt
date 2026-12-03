@@ -1,111 +1,110 @@
 package com.argithupash.app.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.FolderSpecial
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.FolderSpecial
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.argithupash.app.ui.viewmodel.AppUiState
+import androidx.compose.ui.platform.LocalContext
 import com.argithupash.app.ui.viewmodel.MainViewModel
 
 @Composable
-fun MainHomeScreen(
-    uiState: AppUiState,
-    viewModel: MainViewModel
-) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+fun MainHomeScreen(viewModel: MainViewModel) {
+    val authState by viewModel.authState.collectAsState()
+    val repoListState by viewModel.repoListState.collectAsState()
+    val repoDetailState by viewModel.repoDetailState.collectAsState()
+    val context = LocalContext.current
 
-    if (uiState.selectedRepo != null) {
-        BackHandler {
-            viewModel.closeRepository()
-        }
+    var selectedBottomTab by rememberSaveable { mutableIntStateOf(0) }
+
+    val activeRepo = repoDetailState.selectedRepo
+    if (activeRepo != null) {
         RepoDetailScreen(
-            repo = uiState.selectedRepo,
-            uiState = uiState,
-            onBackClick = { viewModel.closeRepository() },
-            onRefreshTree = { viewModel.loadRepositoryTree(uiState.selectedRepo) },
-            onRefreshWorkflows = { viewModel.loadRepositoryWorkflows(uiState.selectedRepo) },
-            onToggleFolder = { path -> viewModel.toggleFolderCollapse(path) },
+            detailState = repoDetailState,
+            isUpdatingRepo = repoListState.isUpdatingRepo,
+            isDeletingRepo = repoListState.isDeletingRepo,
+            onBack = { viewModel.closeRepository() },
+            onSelectSubTab = { tab -> viewModel.selectDetailSubTab(tab) },
+            onRefreshTree = { viewModel.loadDirectoryTree() },
+            onToggleFolder = { path -> viewModel.toggleFolderExpansion(path) },
             onExpandAll = { viewModel.expandAllFolders() },
             onCollapseAll = { viewModel.collapseAllFolders() },
-            onFileClick = { node -> viewModel.openFilePreview(node) },
-            onDismissPreview = { viewModel.dismissFilePreview() },
-            onDownloadArtifact = { run -> viewModel.downloadWorkflowArtifact(run) },
-            onSelectArtifactFromDialog = { artifact -> viewModel.selectArtifactToDownload(artifact) },
-            onDismissArtifactsDialog = { viewModel.dismissArtifactsDialog() },
-            onClearWorkflowBanner = { viewModel.clearWorkflowBanner() },
-            onInspectErrorLog = { run -> viewModel.inspectWorkflowErrorLog(run) },
-            onDismissErrorLogDialog = { viewModel.dismissErrorLogDialog() },
-            onFolderSelected = { uri -> viewModel.onLocalFolderSelected(uri) },
-            onRescanFolder = { viewModel.rescanSelectedFolder() },
-            onToggleDiffItem = { path -> viewModel.toggleDiffItemSelection(path) },
-            onToggleAllDeleted = { selected -> viewModel.setAllDeletedSelected(selected) },
-            onCommitMessageChange = { msg -> viewModel.updateCommitMessage(msg) },
-            onPushClick = { viewModel.executePushToGitHub() },
-            onOpenRepoSettings = { viewModel.openRepoSettingsDialog() },
-            onDismissRepoSettings = { viewModel.dismissRepoSettingsDialog() },
-            onSaveRepoSettings = { newName, desc, isPrivate ->
-                viewModel.updateRepositorySettings(newName, desc, isPrivate)
+            onFileClick = { node -> viewModel.previewFile(node) },
+            onClosePreview = { viewModel.closeFilePreview() },
+            onDownloadRepoZip = { viewModel.downloadRepoZip(context) },
+            onRefreshCommits = { viewModel.loadCommitHistory() },
+            onInspectCommitDetail = { sha -> viewModel.inspectCommitDetail(sha) },
+            onCloseCommitDetail = { viewModel.closeCommitDetail() },
+            onRefreshWorkflows = { viewModel.loadWorkflowRuns() },
+            onFetchArtifacts = { runId -> viewModel.loadArtifactsForRun(runId) },
+            onDownloadArtifact = { artifact, runNum ->
+                viewModel.downloadArtifact(context, artifact, runNum)
             },
-            onClearRepoSettingsBanner = { viewModel.clearRepoSettingsBanner() },
-            onOpenDeleteRepoConfirm = { viewModel.openDeleteRepoConfirmDialog() },
-            onDismissDeleteRepoConfirm = { viewModel.dismissDeleteRepoConfirmDialog() },
-            onConfirmDeleteRepo = { viewModel.deleteCurrentRepository() }
+            onInspectErrorLog = { run -> viewModel.inspectWorkflowErrorLog(run) },
+            onCloseErrorLog = { viewModel.closeErrorLogDialog() },
+            onFolderPicked = { uri -> viewModel.onLocalFolderPicked(context, uri) },
+            onToggleDiffItem = { path -> viewModel.toggleDiffItemSelection(path) },
+            onToggleDeleteMissing = { enabled -> viewModel.toggleDeleteMissingFiles(enabled) },
+            onCommitMessageChange = { msg -> viewModel.updateCommitMessage(msg) },
+            onPushChanges = { viewModel.pushSelectedChanges(context) },
+            onUpdateRepo = { newName, newDesc, isPrivate ->
+                viewModel.updateRepositorySettings(
+                    repo = activeRepo,
+                    newName = newName,
+                    newDescription = newDesc,
+                    isPrivate = isPrivate
+                )
+            },
+            onDeleteRepo = {
+                viewModel.deleteRepositoryById(repo = activeRepo)
+            },
+            onSelectCopilotModel = { model -> viewModel.selectCopilotModel(model) },
+            onAttachFileToCopilot = { path -> viewModel.attachFileToCopilot(path) },
+            onClearCopilotAttachment = { viewModel.clearCopilotAttachment() },
+            onUpdateCopilotDraftPrompt = { text -> viewModel.updateCopilotDraftPrompt(text) },
+            onSendCopilotPrompt = { prompt -> viewModel.sendCopilotPrompt(prompt) },
+            onClearCopilotChat = { viewModel.clearCopilotChat() },
+            onSendErrorLogToCopilot = { logText, jobName ->
+                viewModel.sendErrorLogToCopilot(logText, jobName)
+            },
+            onDismissBanner = { viewModel.clearDetailBanner() }
         )
         return
     }
 
     Scaffold(
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
+            NavigationBar {
                 NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    selected = selectedBottomTab == 0,
+                    onClick = { selectedBottomTab = 0 },
                     icon = {
-                        BadgedBox(
-                            badge = {
-                                if (uiState.repositories.isNotEmpty()) {
-                                    Badge {
-                                        Text(text = uiState.repositories.size.toString())
-                                    }
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = if (selectedTab == 0) Icons.Filled.FolderSpecial else Icons.Outlined.FolderSpecial,
-                                contentDescription = "Repositories"
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.FolderSpecial,
+                            contentDescription = "Repository"
+                        )
                     },
                     label = { Text("Repository") }
                 )
-
                 NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                    selected = selectedBottomTab == 1,
+                    onClick = { selectedBottomTab = 1 },
                     icon = {
                         Icon(
-                            imageVector = if (selectedTab == 1) Icons.Filled.AccountCircle else Icons.Outlined.AccountCircle,
+                            imageVector = Icons.Default.AccountCircle,
                             contentDescription = "About Akun"
                         )
                     },
@@ -119,30 +118,40 @@ fun MainHomeScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (selectedTab) {
+            when (selectedBottomTab) {
                 0 -> RepoListScreen(
-                    uiState = uiState,
-                    onSearchChange = { viewModel.updateSearchQuery(it) },
-                    onFilterChange = { viewModel.updateVisibilityFilter(it) },
-                    onRefresh = { viewModel.refreshRepositories() },
+                    state = repoListState,
+                    onSearchChange = { query -> viewModel.updateSearchQuery(query) },
+                    onRefresh = { viewModel.loadRepositories() },
                     onRepoClick = { repo -> viewModel.openRepository(repo) },
-                    onOpenCreateRepo = { viewModel.openCreateRepoDialog() },
-                    onDismissCreateRepo = { viewModel.dismissCreateRepoDialog() },
-                    onConfirmCreateRepo = { name, desc, isPrivate, autoInit, gitignore, openAfter ->
+                    onCreateRepo = { name, desc, isPrivate, autoInit, gitignore, onCreated ->
                         viewModel.createNewRepository(
                             name = name,
                             description = desc,
                             isPrivate = isPrivate,
                             autoInit = autoInit,
                             gitignoreTemplate = gitignore,
-                            openAfterCreate = openAfter
+                            onCreated = onCreated
                         )
-                    }
+                    },
+                    onUpdateRepo = { repo, newName, newDesc, isPrivate ->
+                        viewModel.updateRepositorySettings(
+                            repo = repo,
+                            newName = newName,
+                            newDescription = newDesc,
+                            isPrivate = isPrivate
+                        )
+                    },
+                    onDeleteRepo = { repo ->
+                        viewModel.deleteRepositoryById(repo = repo)
+                    },
+                    onDismissBanner = { viewModel.clearRepoActionBanner() }
                 )
                 1 -> AboutScreen(
-                    uiState = uiState,
-                    onRefreshProfile = { viewModel.refreshUserProfile() },
-                    onLogoutClick = { viewModel.logout() }
+                    user = authState.currentUser,
+                    totalRepoCount = repoListState.repositories.size,
+                    onRefreshProfile = { viewModel.loadRepositories() },
+                    onLogout = { viewModel.logout() }
                 )
             }
         }

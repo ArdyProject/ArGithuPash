@@ -1,5 +1,7 @@
 package com.argithupash.app.data.remote
 
+import com.argithupash.app.data.model.CommitDetailResponse
+import com.argithupash.app.data.model.CommitListItem
 import com.argithupash.app.data.model.CreateBlobRequest
 import com.argithupash.app.data.model.CreateBlobResponse
 import com.argithupash.app.data.model.CreateCommitRequest
@@ -91,6 +93,23 @@ interface GitHubApiService {
         @Path(value = "path", encoded = true) path: String,
         @Body body: PutFileContentRequest
     ): Response<PutFileContentResponse>
+
+    // --- Commit History ---
+
+    @GET("repos/{owner}/{repo}/commits")
+    suspend fun getRepositoryCommits(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("sha") branch: String,
+        @Query("per_page") perPage: Int = 35
+    ): Response<List<CommitListItem>>
+
+    @GET("repos/{owner}/{repo}/commits/{sha}")
+    suspend fun getCommitDetail(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("sha") sha: String
+    ): Response<CommitDetailResponse>
 
     // --- GitHub Actions Workflows, Artifacts & Logs ---
 
