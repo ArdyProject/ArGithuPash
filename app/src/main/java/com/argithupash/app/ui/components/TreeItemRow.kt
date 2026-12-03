@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,13 +44,18 @@ fun TreeItemRow(
     node: TreeNodeUi,
     isCollapsed: Boolean,
     onToggleFolder: (String) -> Unit,
-    onFileClick: (TreeNodeUi) -> Unit
+    onFileClick: (TreeNodeUi) -> Unit,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelection: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
-                if (node.isFolder) {
+                if (selectionMode) {
+                    onToggleSelection()
+                } else if (node.isFolder) {
                     onToggleFolder(node.fullPath)
                 } else {
                     onFileClick(node)
@@ -128,6 +135,9 @@ fun TreeItemRow(
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        if (selectionMode) {
+            Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection() })
         }
     }
 }

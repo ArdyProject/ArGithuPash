@@ -43,6 +43,7 @@ fun MainHomeScreen(viewModel: MainViewModel) {
             onExpandAll = { viewModel.expandAllFolders() },
             onCollapseAll = { viewModel.collapseAllFolders() },
             onFileClick = { node -> viewModel.previewFile(node) },
+            onDeleteItems = { paths -> viewModel.deleteRepositoryItems(paths) },
             onClosePreview = { viewModel.closeFilePreview() },
             onDownloadRepoZip = { viewModel.downloadRepoZip(context) },
             onRefreshCommits = { viewModel.loadCommitHistory() },

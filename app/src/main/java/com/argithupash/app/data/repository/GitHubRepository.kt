@@ -754,6 +754,63 @@ class GitHubRepository(
         }
     }
 
+
+    suspend fun deleteRepositoryPaths(
+        owner: String,
+        repo: String,
+        branch: String,
+        paths: List<String>,
+        onProgress: (String) -> Unit
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (paths.isEmpty()) return@withContext Result.failure(IllegalArgumentException("Tidak ada file/folder dipilih."))
+        try {
+            onProgress("Memeriksa branch '$branch'...")
+            val ref = apiService.getBranchRef(owner, repo, branch)
+            if (!ref.isSuccessful || ref.body() == null)
+                return@withContext Result.failure(Exception("Gagal membaca branch (HTTP ${ref.code()})"))
+            val parentSha = ref.body()!!.refObject.sha
+            val commit = apiService.getGitCommit(owner, repo, parentSha)
+            if (!commit.isSuccessful || commit.body() == null)
+                return@withContext Result.failure(Exception("Gagal membaca commit terakhir (HTTP ${commit.code()})"))
+            val baseTree = commit.body()!!.tree.sha
+            onProgress("Memuat struktur repository...")
+            val tree = apiService.getRepositoryTree(owner, repo, branch, recursive = 1)
+            if (!tree.isSuccessful || tree.body() == null)
+                return@withContext Result.failure(Exception("Gagal memuat tree (HTTP ${tree.code()})"))
+            val filePaths = tree.body()!!.tree
+                .filter { it.type == "blob" }
+                .map { it.path }
+            val targets = filePaths.filter { path ->
+                paths.any { selected -> path == selected || path.startsWith("$selected/") }
+            }.distinct()
+            if (targets.isEmpty())
+                return@withContext Result.failure(Exception("File/folder yang dipilih tidak ditemukan di repository."))
+            val entries = targets.map { path ->
+                CreateTreeEntry(path = path, mode = "100644", type = "blob", sha = null)
+            }
+            onProgress("Menghapus ${targets.size} item dari Git Tree...")
+            val newTree = apiService.createTree(owner, repo, CreateTreeRequest(baseTree = baseTree, tree = entries))
+            if (!newTree.isSuccessful || newTree.body() == null)
+                return@withContext Result.failure(Exception("Gagal membuat tree penghapusan (HTTP ${newTree.code()})"))
+            val newCommit = apiService.createCommit(
+                owner, repo,
+                CreateCommitRequest(
+                    message = if (paths.size == 1) "Delete ${paths.first()}" else "Delete ${paths.size} files/folders",
+                    tree = newTree.body()!!.sha,
+                    parents = listOf(parentSha)
+                )
+            )
+            if (!newCommit.isSuccessful || newCommit.body() == null)
+                return@withContext Result.failure(Exception("Gagal membuat commit penghapusan (HTTP ${newCommit.code()})"))
+            val updated = apiService.updateBranchRef(owner, repo, branch, UpdateRefRequest(sha = newCommit.body()!!.sha))
+            if (!updated.isSuccessful)
+                return@withContext Result.failure(Exception("Gagal memperbarui branch (HTTP ${updated.code()})"))
+            Result.success("${targets.size} item berhasil dihapus")
+        } catch (e: Exception) {
+            Result.failure(Exception("Gagal menghapus item: ${e.localizedMessage ?: "Error tidak diketahui"}"))
+        }
+    }
+
     private fun buildSortedTreeNodes(items: List<GitTreeItem>): List<TreeNodeUi> {
         val comparator = Comparator<GitTreeItem> { a, b ->
             val partsA = a.path.split("/")

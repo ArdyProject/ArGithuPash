@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
@@ -128,6 +129,7 @@ fun RepoDetailScreen(
     onExpandAll: () -> Unit,
     onCollapseAll: () -> Unit,
     onFileClick: (TreeNodeUi) -> Unit,
+    onDeleteItems: (List<String>) -> Unit,
     onClosePreview: () -> Unit,
     onDownloadRepoZip: () -> Unit,
     onRefreshCommits: () -> Unit,
@@ -156,6 +158,9 @@ fun RepoDetailScreen(
 ) {
     val repo = detailState.selectedRepo ?: return
     var showEditRepoDialog by remember { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedPaths by remember { mutableStateOf(setOf<String>()) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -321,7 +326,25 @@ fun RepoDetailScreen(
                     onExpandAll = onExpandAll,
                     onCollapseAll = onCollapseAll,
                     onFileClick = onFileClick,
-                    onDownloadRepoZip = onDownloadRepoZip
+                    onDownloadRepoZip = onDownloadRepoZip,
+                    selectionMode = selectionMode,
+                    selectedPaths = selectedPaths,
+                    onToggleSelectionMode = {
+                        selectionMode = !selectionMode
+                        selectedPaths = emptySet()
+                    },
+                    onToggleSelection = { path ->
+                        selectedPaths = if (selectedPaths.contains(path)) selectedPaths - path else selectedPaths + path
+                    },
+                    onDeleteSelected = {
+                        if (selectedPaths.size == 1) {
+                            onDeleteItems(selectedPaths.toList())
+                            selectedPaths = emptySet()
+                            selectionMode = false
+                        } else if (selectedPaths.size > 1) {
+                            showBulkDeleteConfirm = true
+                        }
+                    }
                 )
                 1 -> CommitHistoryTab(
                     detailState = detailState,
@@ -382,6 +405,25 @@ fun RepoDetailScreen(
         )
     }
 
+    if (showBulkDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            title = { Text("Hapus ${selectedPaths.size} item?") },
+            text = { Text("Semua file/folder yang dipilih beserta isi folder akan dihapus permanen dari branch repository ini.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBulkDeleteConfirm = false
+                    onDeleteItems(selectedPaths.toList())
+                    selectedPaths = emptySet()
+                    selectionMode = false
+                }) { Text("Hapus", color = DiffDeletedRed) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("Batal") }
+            }
+        )
+    }
+
     if (showEditRepoDialog) {
         EditRepoDialog(
             repo = repo,
@@ -407,7 +449,12 @@ private fun FileTreeTab(
     onExpandAll: () -> Unit,
     onCollapseAll: () -> Unit,
     onFileClick: (TreeNodeUi) -> Unit,
-    onDownloadRepoZip: () -> Unit
+    onDownloadRepoZip: () -> Unit,
+    selectionMode: Boolean,
+    selectedPaths: Set<String>,
+    onToggleSelectionMode: () -> Unit,
+    onToggleSelection: (String) -> Unit,
+    onDeleteSelected: () -> Unit
 ) {
     val visibleNodes = remember(detailState.treeNodes, detailState.expandedFolders) {
         detailState.treeNodes.filter { node ->
@@ -474,6 +521,18 @@ private fun FileTreeTab(
                     Spacer(modifier = Modifier.width(2.dp))
                     Text("Tutup", fontSize = 12.sp)
                 }
+                TextButton(
+                    onClick = onToggleSelectionMode,
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    Text(if (selectionMode) "Batal pilih" else "Pilih", fontSize = 12.sp)
+                }
+                if (selectionMode && selectedPaths.isNotEmpty()) {
+                    TextButton(onClick = onDeleteSelected) {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = DiffDeletedRed, modifier = Modifier.size(16.dp))
+                        Text(" ${selectedPaths.size}", color = DiffDeletedRed, fontSize = 12.sp)
+                    }
+                }
             }
         }
 
@@ -509,7 +568,10 @@ private fun FileTreeTab(
                             node = node,
                             isCollapsed = !detailState.expandedFolders.contains(node.fullPath),
                             onToggleFolder = { onToggleFolder(node.fullPath) },
-                            onFileClick = { onFileClick(node) }
+                            onFileClick = { onFileClick(node) },
+                            selectionMode = selectionMode,
+                            isSelected = selectedPaths.contains(node.fullPath),
+                            onToggleSelection = { onToggleSelection(node.fullPath) }
                         )
                     }
                 }

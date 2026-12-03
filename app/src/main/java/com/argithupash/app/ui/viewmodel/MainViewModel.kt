@@ -512,6 +512,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+
+    fun deleteRepositoryItems(paths: List<String>) {
+        val repo = _repoDetailState.value.selectedRepo ?: return
+        if (paths.isEmpty()) return
+        viewModelScope.launch {
+            _repoDetailState.update { it.copy(isLoadingTree = true, statusBanner = "Menghapus item...", isStatusError = false) }
+            val result = repository.deleteRepositoryPaths(
+                owner = repo.owner.login,
+                repo = repo.name,
+                branch = repo.defaultBranch,
+                paths = paths,
+                onProgress = { progress -> _repoDetailState.update { it.copy(statusBanner = progress) } }
+            )
+            result.onSuccess { message ->
+                _repoDetailState.update { it.copy(statusBanner = message, isStatusError = false) }
+                loadDirectoryTree(repo)
+            }.onFailure { error ->
+                _repoDetailState.update { it.copy(isLoadingTree = false, statusBanner = error.message ?: "Gagal menghapus item.", isStatusError = true) }
+            }
+        }
+    }
+
     fun toggleFolderExpansion(folderPath: String) {
         _repoDetailState.update { state ->
             val current = state.expandedFolders.toMutableSet()
