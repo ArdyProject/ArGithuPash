@@ -1,13 +1,36 @@
 package com.argithupash.app.data.repository
 
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
 import android.util.Base64
 import com.argithupash.app.data.local.TokenManager
+import com.argithupash.app.data.model.CreateBlobRequest
+import com.argithupash.app.data.model.CreateCommitRequest
+import com.argithupash.app.data.model.CreateTreeEntry
+import com.argithupash.app.data.model.CreateTreeRequest
+import com.argithupash.app.data.model.DiffChangeItem
+import com.argithupash.app.data.model.DiffStatus
 import com.argithupash.app.data.model.GitHubRepo
 import com.argithupash.app.data.model.GitHubUser
 import com.argithupash.app.data.model.GitTreeItem
+import com.argithupash.app.data.model.PutFileContentRequest
 import com.argithupash.app.data.model.TreeNodeUi
+import com.argithupash.app.data.model.UpdateRefRequest
+import com.argithupash.app.data.model.WorkflowArtifact
 import com.argithupash.app.data.model.WorkflowRun
 import com.argithupash.app.data.remote.GitHubApiService
+import com.argithupash.app.data.remote.RetrofitClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class WorkflowErrorLogResult(
+    val jobName: String,
+    val failedSteps: List<String>,
+    val filteredErrorLines: String,
+    val fullTailLines: String
+)
 
 class GitHubRepository(
     private val apiService: GitHubApiService,
@@ -72,7 +95,6 @@ class GitHubRepository(
                 val rawItems = response.body()!!.tree
                 Result.success(buildSortedTreeNodes(rawItems))
             } else if (response.code() == 409 || response.code() == 404) {
-                // Empty repository (no commits yet)
                 Result.success(emptyList())
             } else {
                 Result.failure(Exception("Gagal memuat struktur file (HTTP ${response.code()})"))
@@ -90,7 +112,7 @@ class GitHubRepository(
                 if (body.size > 512_000) {
                     return Result.success("// File terlalu besar untuk pratinjau langsung (${body.size / 1024} KB)")
                 }
-                val encoded = body.content?.replace("\n", "")?.replace("\r", "")
+                val encoded = body.content?.replace("\n", "")?.replace("\n", "")
                 if (!encoded.isNullOrBlank() && body.encoding == "base64") {
                     val decodedBytes = Base64.decode(encoded, Base64.DEFAULT)
                     Result.success(String(decodedBytes, Charsets.UTF_8))
@@ -118,10 +140,310 @@ class GitHubRepository(
         }
     }
 
+    suspend fun fetchRunArtifacts(owner: String, repo: String, runId: Long): Result<List<WorkflowArtifact>> {
+        return try {
+            val response = apiService.getWorkflowRunArtifacts(owner, repo, runId)
+            if (response.isSuccessful && response.body() != null) {
+                val validArtifacts = response.body()!!.artifacts.filter { !it.expired }
+                Result.success(validArtifacts)
+            } else {
+                Result.failure(Exception("Gagal memuat artifact (HTTP ${response.code()})"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error mengambil artifact: ${e.localizedMessage}"))
+        }
+    }
+
     /**
-     * Sorts flat GitHub Tree items into natural hierarchical directory order:
-     * folders before files at each directory level, sorted alphabetically.
+     * Enqueues the GitHub Actions Artifact ZIP into Android's system DownloadManager
+     * so the user gets download progress & notification in the status bar.
      */
+    suspend fun enqueueArtifactDownload(
+        context: Context,
+        artifact: WorkflowArtifact,
+        repoName: String,
+        runNumber: Int
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val token = tokenManager.getToken()
+                ?: return@withContext Result.failure(Exception("Token tidak ditemukan. Silakan login ulang."))
+
+            val resolvedUrl = RetrofitClient.resolveArtifactRedirectUrl(
+                archiveDownloadUrl = artifact.archiveDownloadUrl,
+                token = token
+            )
+
+            val sanitizedArtifactName = artifact.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val fileName = "${repoName}-run${runNumber}-${sanitizedArtifactName}.zip"
+
+            val request = DownloadManager.Request(Uri.parse(resolvedUrl)).apply {
+                setTitle(fileName)
+                setDescription("Mengunduh artifact APK dari $repoName (#$runNumber)")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setMimeType("application/zip")
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                if (resolvedUrl == artifact.archiveDownloadUrl) {
+                    addRequestHeader("Authorization", "Bearer $token")
+                    addRequestHeader("Accept", "application/vnd.github+json")
+                }
+            }
+
+            val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            downloadManager.enqueue(request)
+            Result.success(fileName)
+        } catch (e: Exception) {
+            Result.failure(Exception("Gagal memulai unduhan: ${e.localizedMessage}"))
+        }
+    }
+
+    /**
+     * Fetches job logs for a workflow run and filters out compiler/build errors
+     * so users immediately see the root cause without reading thousands of log lines.
+     */
+    suspend fun fetchWorkflowErrorLogs(
+        owner: String,
+        repo: String,
+        runId: Long
+    ): Result<WorkflowErrorLogResult> = withContext(Dispatchers.IO) {
+        try {
+            val jobsResponse = apiService.getWorkflowRunJobs(owner, repo, runId)
+            if (!jobsResponse.isSuccessful || jobsResponse.body() == null) {
+                return@withContext Result.failure(Exception("Gagal memuat daftar job (HTTP ${jobsResponse.code()})"))
+            }
+
+            val jobs = jobsResponse.body()!!.jobs
+            val targetJob = jobs.firstOrNull { it.conclusion == "failure" }
+                ?: jobs.firstOrNull()
+                ?: return@withContext Result.failure(Exception("Tidak ada job ditemukan pada workflow ini."))
+
+            val failedSteps = targetJob.steps
+                ?.filter { it.conclusion == "failure" }
+                ?.map { "Step ${it.number}: ${it.name}" }
+                ?: emptyList()
+
+            val logResponse = apiService.getWorkflowJobLogs(owner, repo, targetJob.id)
+            if (!logResponse.isSuccessful || logResponse.body() == null) {
+                return@withContext Result.failure(Exception("Gagal mengunduh log job (HTTP ${logResponse.code()})"))
+            }
+
+            val rawLog = logResponse.body()!!.string()
+            val allLines = rawLog.lines()
+
+            val errorKeywords = listOf(
+                "e:",
+                "ERROR",
+                "FAILURE",
+                "Exception",
+                "What went wrong",
+                "Execution failed",
+                "BUILD FAILED",
+                "##[error]",
+                "Unresolved reference",
+                "Compilation error"
+            )
+
+            val matchedIndices = mutableSetOf<Int>()
+            allLines.forEachIndexed { index, line ->
+                if (errorKeywords.any { kw -> line.contains(kw, ignoreCase = false) }) {
+                    for (ctx in (index - 1)..(index + 2)) {
+                        if (ctx in allLines.indices) {
+                            matchedIndices.add(ctx)
+                        }
+                    }
+                }
+            }
+
+            val filteredText = if (matchedIndices.isNotEmpty()) {
+                matchedIndices.sorted().joinToString("\n") { idx ->
+                    val cleanLine = allLines[idx].replace(Regex("^\d{4}-\d{2}-\d{2}T[0-9:.]+Z\s*"), "")
+                    "L${idx + 1}: $cleanLine"
+                }
+            } else {
+                "Tidak ditemukan pola error spesifik. Periksa tab 'Semua Log' di bawah."
+            }
+
+            val tailLines = allLines.takeLast(120).joinToString("\n") { line ->
+                line.replace(Regex("^\d{4}-\d{2}-\d{2}T[0-9:.]+Z\s*"), "")
+            }
+
+            Result.success(
+                WorkflowErrorLogResult(
+                    jobName = targetJob.name,
+                    failedSteps = failedSteps,
+                    filteredErrorLines = filteredText,
+                    fullTailLines = tailLines
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(Exception("Gagal membaca log error: ${e.localizedMessage}"))
+        }
+    }
+
+    /**
+     * Pushes all selected Added, Modified, and Deleted changes in ONE atomic Git commit
+     * via GitHub's Git Low-Level Data API (handles both existing and brand-new empty repos).
+     */
+    suspend fun pushChangesInSingleCommit(
+        context: Context,
+        owner: String,
+        repo: String,
+        branch: String,
+        changes: List<DiffChangeItem>,
+        commitMessage: String,
+        onProgress: (stepText: String) -> Unit
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val selectedChanges = changes.filter { it.selected }
+        if (selectedChanges.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Tidak ada perubahan file yang dipilih untuk di-push."))
+        }
+
+        val finalMessage = commitMessage.trim().ifBlank { "Update via ArGithuPash" }
+
+        try {
+            onProgress("Memeriksa status branch '$branch'...")
+            var refResponse = apiService.getBranchRef(owner, repo, branch)
+
+            // Handle brand-new empty repository (0 commits yet) by initializing with the first Added file
+            var remainingChanges = selectedChanges
+            if (refResponse.code() == 404 || refResponse.code() == 409) {
+                val firstAdded = selectedChanges.firstOrNull { it.status == DiffStatus.ADDED && it.localFile != null }
+                    ?: return@withContext Result.failure(Exception("Repository kosong membutuhkan minimal 1 file baru untuk inisialisasi branch."))
+
+                onProgress("Inisialisasi repository kosong dengan ${firstAdded.path}...")
+                val firstBytes = context.contentResolver.openInputStream(firstAdded.localFile!!.uri)?.use { it.readBytes() }
+                    ?: ByteArray(0)
+                val firstBase64 = Base64.encodeToString(firstBytes, Base64.NO_WRAP)
+
+                val initResp = apiService.putFileContent(
+                    owner = owner,
+                    repo = repo,
+                    path = firstAdded.path,
+                    body = PutFileContentRequest(
+                        message = finalMessage,
+                        content = firstBase64,
+                        branch = branch
+                    )
+                )
+                if (!initResp.isSuccessful) {
+                    return@withContext Result.failure(Exception("Gagal inisialisasi repo kosong (HTTP ${initResp.code()})"))
+                }
+
+                remainingChanges = selectedChanges.filterNot { it.path == firstAdded.path }
+                if (remainingChanges.isEmpty()) {
+                    return@withContext Result.success(initResp.body()?.commit?.sha?.take(7) ?: "initial")
+                }
+
+                refResponse = apiService.getBranchRef(owner, repo, branch)
+            }
+
+            if (!refResponse.isSuccessful || refResponse.body() == null) {
+                return@withContext Result.failure(Exception("Gagal membaca ref branch '$branch' (HTTP ${refResponse.code()})"))
+            }
+
+            val latestCommitSha = refResponse.body()!!.refObject.sha
+
+            onProgress("Mengambil base tree commit...")
+            val commitResponse = apiService.getGitCommit(owner, repo, latestCommitSha)
+            if (!commitResponse.isSuccessful || commitResponse.body() == null) {
+                return@withContext Result.failure(Exception("Gagal membaca commit terakhir (HTTP ${commitResponse.code()})"))
+            }
+            val baseTreeSha = commitResponse.body()!!.tree.sha
+
+            val treeEntries = mutableListOf<CreateTreeEntry>()
+            val filesToUpload = remainingChanges.filter { it.status == DiffStatus.ADDED || it.status == DiffStatus.MODIFIED }
+            val filesToDelete = remainingChanges.filter { it.status == DiffStatus.DELETED }
+
+            filesToUpload.forEachIndexed { index, item ->
+                val localFile = item.localFile ?: return@forEachIndexed
+                onProgress("Mengunggah file (${index + 1}/${filesToUpload.size}): ${item.path}")
+
+                val fileBytes = context.contentResolver.openInputStream(localFile.uri)?.use { it.readBytes() }
+                    ?: throw Exception("Gagal membaca file lokal: ${item.path}")
+                val base64Content = Base64.encodeToString(fileBytes, Base64.NO_WRAP)
+
+                val blobResponse = apiService.createBlob(
+                    owner = owner,
+                    repo = repo,
+                    body = CreateBlobRequest(content = base64Content, encoding = "base64")
+                )
+                if (!blobResponse.isSuccessful || blobResponse.body() == null) {
+                    val hint = if (item.path.startsWith(".github/workflows/")) {
+                        " (Pastikan Classic Token mencentang scope 'workflow'!)"
+                    } else ""
+                    return@withContext Result.failure(
+                        Exception("Gagal upload blob '${item.path}' (HTTP ${blobResponse.code()})$hint")
+                    )
+                }
+
+                treeEntries.add(
+                    CreateTreeEntry(
+                        path = item.path,
+                        mode = "100644",
+                        type = "blob",
+                        sha = blobResponse.body()!!.sha
+                    )
+                )
+            }
+
+            for (deletedItem in filesToDelete) {
+                treeEntries.add(
+                    CreateTreeEntry(
+                        path = deletedItem.path,
+                        mode = "100644",
+                        type = "blob",
+                        sha = null
+                    )
+                )
+            }
+
+            onProgress("Menyusun Git Tree baru (${treeEntries.size} perubahan)...")
+            val createTreeResponse = apiService.createTree(
+                owner = owner,
+                repo = repo,
+                body = CreateTreeRequest(baseTree = baseTreeSha, tree = treeEntries)
+            )
+            if (!createTreeResponse.isSuccessful || createTreeResponse.body() == null) {
+                val hint = if (treeEntries.any { it.path.startsWith(".github/workflows/") }) {
+                    " — Pastikan scope 'workflow' dicentang pada token GitHub!"
+                } else ""
+                return@withContext Result.failure(
+                    Exception("Gagal membuat Git Tree (HTTP ${createTreeResponse.code()})$hint")
+                )
+            }
+            val newTreeSha = createTreeResponse.body()!!.sha
+
+            onProgress("Membuat objek Commit...")
+            val createCommitResponse = apiService.createCommit(
+                owner = owner,
+                repo = repo,
+                body = CreateCommitRequest(
+                    message = finalMessage,
+                    tree = newTreeSha,
+                    parents = listOf(latestCommitSha)
+                )
+            )
+            if (!createCommitResponse.isSuccessful || createCommitResponse.body() == null) {
+                return@withContext Result.failure(Exception("Gagal membuat Commit (HTTP ${createCommitResponse.code()})"))
+            }
+            val newCommitSha = createCommitResponse.body()!!.sha
+
+            onProgress("Memperbarui pointer branch '$branch'...")
+            val updateRefResponse = apiService.updateBranchRef(
+                owner = owner,
+                repo = repo,
+                branch = branch,
+                body = UpdateRefRequest(sha = newCommitSha, force = false)
+            )
+            if (!updateRefResponse.isSuccessful) {
+                return@withContext Result.failure(Exception("Gagal update ref branch (HTTP ${updateRefResponse.code()})"))
+            }
+
+            Result.success(newCommitSha.take(7))
+        } catch (e: Exception) {
+            Result.failure(Exception("Gagal push ke GitHub: ${e.localizedMessage ?: "Error tidak diketahui"}"))
+        }
+    }
+
     private fun buildSortedTreeNodes(items: List<GitTreeItem>): List<TreeNodeUi> {
         val comparator = Comparator<GitTreeItem> { a, b ->
             val partsA = a.path.split("/")

@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -112,7 +111,6 @@ fun AboutScreen(
         ) {
             val user = uiState.user
 
-            // Profile Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -211,7 +209,6 @@ fun AboutScreen(
                 }
             }
 
-            // Token Session Status Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -255,7 +252,6 @@ fun AboutScreen(
                 }
             }
 
-            // App Info Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -277,14 +273,13 @@ fun AboutScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "ArGithuPash v1.0.0 — Native Android GitHub Client untuk manajemen repository, inspeksi struktur direktori, push folder lokal, dan monitoring workflow APK.",
+                        text = "ArGithuPash v1.1.0 — Native Android GitHub Client untuk manajemen repository, inspeksi struktur direktori, push folder lokal dengan diff SHA-1, download artifact APK workflow, dan analisis log error.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Logout / Replace Token Button
             Button(
                 onClick = { showLogoutDialog = true },
                 modifier = Modifier

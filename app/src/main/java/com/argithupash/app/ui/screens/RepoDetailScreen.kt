@@ -1,7 +1,12 @@
 package com.argithupash.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,10 +29,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Refresh
@@ -34,15 +47,19 @@ import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -58,15 +75,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.argithupash.app.data.model.DiffChangeItem
+import com.argithupash.app.data.model.DiffStatus
 import com.argithupash.app.data.model.GitHubRepo
 import com.argithupash.app.data.model.TreeNodeUi
+import com.argithupash.app.data.model.WorkflowArtifact
 import com.argithupash.app.data.model.WorkflowRun
 import com.argithupash.app.ui.components.TreeItemRow
+import com.argithupash.app.ui.theme.GhAccentBlue
 import com.argithupash.app.ui.theme.GhAccentGreen
 import com.argithupash.app.ui.theme.GhAccentOrange
 import com.argithupash.app.ui.theme.GhAccentRed
@@ -84,11 +109,24 @@ fun RepoDetailScreen(
     onExpandAll: () -> Unit,
     onCollapseAll: () -> Unit,
     onFileClick: (TreeNodeUi) -> Unit,
-    onDismissPreview: () -> Unit
+    onDismissPreview: () -> Unit,
+    onDownloadArtifact: (WorkflowRun) -> Unit,
+    onSelectArtifactFromDialog: (WorkflowArtifact) -> Unit,
+    onDismissArtifactsDialog: () -> Unit,
+    onClearWorkflowBanner: () -> Unit,
+    onInspectErrorLog: (WorkflowRun) -> Unit,
+    onDismissErrorLogDialog: () -> Unit,
+    onFolderSelected: (Uri) -> Unit,
+    onRescanFolder: () -> Unit,
+    onToggleDiffItem: (String) -> Unit,
+    onToggleAllDeleted: (Boolean) -> Unit,
+    onCommitMessageChange: (String) -> Unit,
+    onPushClick: () -> Unit
 ) {
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
+    val clipboardManager = LocalClipboardManager.current
 
-    // File Preview Dialog when user taps a file in the Directory Tree
+    // 1. File Preview Dialog
     if (uiState.previewFileName != null) {
         AlertDialog(
             onDismissRequest = onDismissPreview,
@@ -147,6 +185,192 @@ fun RepoDetailScreen(
         )
     }
 
+    // 2. Multiple Artifacts Selection Dialog
+    if (uiState.availableArtifactsDialogRun != null) {
+        AlertDialog(
+            onDismissRequest = onDismissArtifactsDialog,
+            title = {
+                Text("Pilih Artifact (${uiState.availableArtifactsList.size})")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    uiState.availableArtifactsList.forEach { artifact ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectArtifactFromDialog(artifact) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Download,
+                                    contentDescription = null,
+                                    tint = GhAccentGreen
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = artifact.name,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = String.format("%.2f MB", artifact.sizeInBytes / (1024.0 * 1024.0)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismissArtifactsDialog) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+
+    // 3. Workflow Error Log Dialog
+    if (uiState.errorLogDialogRun != null) {
+        var logTabMode by rememberSaveable { mutableIntStateOf(0) } // 0 = Filtered Errors, 1 = Full Tail
+
+        AlertDialog(
+            onDismissRequest = onDismissErrorLogDialog,
+            title = {
+                Column {
+                    Text(
+                        text = "Log Workflow #${uiState.errorLogDialogRun.runNumber}",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (uiState.errorLogResult != null) {
+                        Text(
+                            text = "Job: ${uiState.errorLogResult.jobName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            text = {
+                if (uiState.isLoadingErrorLog) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text("Mengunduh & menyaring log error...")
+                        }
+                    }
+                } else {
+                    val res = uiState.errorLogResult
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (res != null && res.failedSteps.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = GhAccentRed.copy(alpha = 0.15f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    res.failedSteps.forEach { step ->
+                                        Text(
+                                            text = "Gagal pada: $step",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = GhAccentRed
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = logTabMode == 0,
+                                onClick = { logTabMode = 0 },
+                                label = { Text("Ringkasan Error") }
+                            )
+                            FilterChip(
+                                selected = logTabMode == 1,
+                                onClick = { logTabMode = 1 },
+                                label = { Text("Log Terakhir") }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        val displayedLogText = if (logTabMode == 0) {
+                            res?.filteredErrorLines ?: ""
+                        } else {
+                            res?.fullTailLines ?: ""
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.background,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(280.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .verticalScroll(rememberScrollState())
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = displayedLogText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    ),
+                                    color = if (logTabMode == 0) GhAccentRed else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row {
+                    if (!uiState.isLoadingErrorLog && uiState.errorLogResult != null) {
+                        TextButton(
+                            onClick = {
+                                val textToCopy = if (logTabMode == 0) {
+                                    uiState.errorLogResult.filteredErrorLines
+                                } else {
+                                    uiState.errorLogResult.fullTailLines
+                                }
+                                clipboardManager.setText(AnnotatedString(textToCopy))
+                            }
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Salin")
+                        }
+                    }
+                    TextButton(onClick = onDismissErrorLogDialog) {
+                        Text("Tutup")
+                    }
+                }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -187,7 +411,11 @@ fun RepoDetailScreen(
                 actions = {
                     IconButton(
                         onClick = {
-                            if (selectedSubTab == 0) onRefreshTree() else onRefreshWorkflows()
+                            when (selectedSubTab) {
+                                0 -> onRefreshTree()
+                                1 -> onRefreshWorkflows()
+                                2 -> if (uiState.selectedFolderUri != null) onRescanFolder() else onRefreshTree()
+                            }
                         }
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
@@ -239,9 +467,21 @@ fun RepoDetailScreen(
                 )
                 1 -> WorkflowListTab(
                     uiState = uiState,
-                    onRefreshWorkflows = onRefreshWorkflows
+                    onRefreshWorkflows = onRefreshWorkflows,
+                    onDownloadArtifact = onDownloadArtifact,
+                    onClearBanner = onClearWorkflowBanner,
+                    onInspectErrorLog = onInspectErrorLog
                 )
-                2 -> PushPlaceholderTab(repo = repo)
+                2 -> PushFolderTab(
+                    repo = repo,
+                    uiState = uiState,
+                    onFolderSelected = onFolderSelected,
+                    onRescanFolder = onRescanFolder,
+                    onToggleDiffItem = onToggleDiffItem,
+                    onToggleAllDeleted = onToggleAllDeleted,
+                    onCommitMessageChange = onCommitMessageChange,
+                    onPushClick = onPushClick
+                )
             }
         }
     }
@@ -293,7 +533,6 @@ private fun DirectoryTreeTab(
             val fileCount = uiState.treeNodes.count { !it.isFolder }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Summary & Expand/Collapse Controls
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -357,48 +596,86 @@ private fun DirectoryTreeTab(
 @Composable
 private fun WorkflowListTab(
     uiState: AppUiState,
-    onRefreshWorkflows: () -> Unit
+    onRefreshWorkflows: () -> Unit,
+    onDownloadArtifact: (WorkflowRun) -> Unit,
+    onClearBanner: () -> Unit,
+    onInspectErrorLog: (WorkflowRun) -> Unit
 ) {
-    when {
-        uiState.isLoadingWorkflows -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-
-        !uiState.workflowError.isNullOrBlank() -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = uiState.workflowError, color = MaterialTheme.colorScheme.error)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(onClick = onRefreshWorkflows) {
-                        Text("Coba Lagi")
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (!uiState.workflowStatusBanner.isNullOrBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = uiState.workflowStatusBanner,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onClearBanner, modifier = Modifier.size(24.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Tutup info",
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
         }
 
-        uiState.workflowRuns.isEmpty() -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Belum ada riwayat GitHub Actions workflow di repository ini.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        when {
+            uiState.isLoadingWorkflows -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
             }
-        }
 
-        else -> {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(items = uiState.workflowRuns, key = { it.id }) { run ->
-                    WorkflowRunCard(run = run)
+            !uiState.workflowError.isNullOrBlank() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = uiState.workflowError, color = MaterialTheme.colorScheme.error)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(onClick = onRefreshWorkflows) {
+                            Text("Coba Lagi")
+                        }
+                    }
+                }
+            }
+
+            uiState.workflowRuns.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Belum ada riwayat GitHub Actions workflow di repository ini.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(items = uiState.workflowRuns, key = { it.id }) { run ->
+                        WorkflowRunCard(
+                            run = run,
+                            isDownloading = uiState.downloadingRunId == run.id,
+                            onDownloadClick = { onDownloadArtifact(run) },
+                            onInspectErrorClick = { onInspectErrorLog(run) }
+                        )
+                    }
                 }
             }
         }
@@ -406,7 +683,12 @@ private fun WorkflowListTab(
 }
 
 @Composable
-private fun WorkflowRunCard(run: WorkflowRun) {
+private fun WorkflowRunCard(
+    run: WorkflowRun,
+    isDownloading: Boolean,
+    onDownloadClick: () -> Unit,
+    onInspectErrorClick: () -> Unit
+) {
     val (statusIcon, statusColor, statusLabel) = when {
         run.status != "completed" -> Triple(Icons.Default.HourglassTop, GhAccentOrange, "Berjalan (${run.status})")
         run.conclusion == "success" -> Triple(Icons.Default.CheckCircle, GhAccentGreen, "Sukses")
@@ -416,70 +698,529 @@ private fun WorkflowRunCard(run: WorkflowRun) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = statusIcon,
-                contentDescription = null,
-                tint = statusColor,
-                modifier = Modifier.size(26.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${run.name ?: "Workflow"} #${run.runNumber}",
-                    style = MaterialTheme.typography.titleMedium
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(26.dp)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "$statusLabel • Branch: ${run.headBranch ?: "-"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = statusColor
-                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${run.name ?: "Workflow"} #${run.runNumber}",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (!run.headCommit?.message.isNullOrBlank()) {
+                        Text(
+                            text = run.headCommit!!.message!!.lines().first(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "$statusLabel • Branch: ${run.headBranch ?: "-"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor
+                    )
+                }
+            }
+
+            if (run.status == "completed") {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (run.conclusion == "success") {
+                        Button(
+                            onClick = onDownloadClick,
+                            enabled = !isDownloading,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            )
+                        ) {
+                            if (isDownloading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSecondary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Memeriksa...")
+                            } else {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Download APK", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    if (run.conclusion == "failure") {
+                        OutlinedButton(
+                            onClick = onInspectErrorClick,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, GhAccentRed)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BugReport,
+                                contentDescription = null,
+                                tint = GhAccentRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Cek Log Error",
+                                color = GhAccentRed,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PushPlaceholderTab(repo: GitHubRepo) {
-    Column(
+private fun PushFolderTab(
+    repo: GitHubRepo,
+    uiState: AppUiState,
+    onFolderSelected: (Uri) -> Unit,
+    onRescanFolder: () -> Unit,
+    onToggleDiffItem: (String) -> Unit,
+    onToggleAllDeleted: (Boolean) -> Unit,
+    onCommitMessageChange: (String) -> Unit,
+    onPushClick: () -> Unit
+) {
+    val context = LocalContext.current
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Some providers don't support persistable permissions; immediate scan still works
+            }
+            onFolderSelected(uri)
+        }
+    }
+
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .imePadding(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = Icons.Default.CloudUpload,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(52.dp)
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = "Push Folder Lokal ke ${repo.name}",
-            style = MaterialTheme.typography.titleLarge
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Pondasi tree SHA & API sudah terhubung ke branch '${repo.defaultBranch}'. Tahap berikutnya tinggal menghubungkan pemilih folder Android (SAF) + deteksi diff Added / Modified / Deleted.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(18.dp))
-        OutlinedButton(onClick = { /* Next phase: ACTION_OPEN_DOCUMENT_TREE */ }) {
-            Icon(Icons.Default.FolderOpen, contentDescription = null)
+        // Folder Picker Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Sinkronisasi Folder Lokal → ${repo.name}",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Otomatis mengabaikan .git, build, .gradle, .idea, dan node_modules.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    if (uiState.selectedFolderName != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FolderOpen,
+                                    contentDescription = null,
+                                    tint = GhAccentBlue
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = uiState.selectedFolderName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    Text(
+                                        text = "${uiState.scannedLocalFiles.size} file dipindai • ${uiState.unchangedFileCount} identik",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { folderPickerLauncher.launch(null) },
+                            enabled = !uiState.isScanningLocalFolder && !uiState.isPushing,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (uiState.selectedFolderUri == null) "Pilih Folder HP" else "Ganti Folder"
+                            )
+                        }
+
+                        if (uiState.selectedFolderUri != null) {
+                            OutlinedButton(
+                                onClick = onRescanFolder,
+                                enabled = !uiState.isScanningLocalFolder && !uiState.isPushing,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Scan Ulang", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Scanning Progress
+        if (uiState.isScanningLocalFolder) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = uiState.scanProgressText.ifBlank { "Memindai file lokal..." },
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Push Status / Result Banner
+        if (!uiState.pushResultMessage.isNullOrBlank()) {
+            item {
+                val bannerColor = if (uiState.pushIsError) GhAccentRed else GhAccentGreen
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = bannerColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.pushIsError) Icons.Default.Cancel else Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = bannerColor
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = uiState.pushResultMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = bannerColor
+                        )
+                    }
+                }
+            }
+        }
+
+        // Diff Summary & Commit Controls once folder is scanned
+        if (uiState.selectedFolderUri != null && !uiState.isScanningLocalFolder) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Ringkasan Perubahan (Diff)",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DiffStatPill(
+                                label = "Added",
+                                count = uiState.addedCount,
+                                color = GhAccentGreen,
+                                modifier = Modifier.weight(1f)
+                            )
+                            DiffStatPill(
+                                label = "Modified",
+                                count = uiState.modifiedCount,
+                                color = GhAccentOrange,
+                                modifier = Modifier.weight(1f)
+                            )
+                            DiffStatPill(
+                                label = "Deleted",
+                                count = uiState.deletedCount,
+                                color = GhAccentRed,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (uiState.deletedCount > 0) {
+                            val anyDeletedChecked = uiState.diffChanges.any { it.status == DiffStatus.DELETED && it.selected }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Hapus file remote yg hilang di HP:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(
+                                    onClick = { onToggleAllDeleted(!anyDeletedChecked) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = if (anyDeletedChecked) "Abaikan Semua Deleted" else "Centang Semua Deleted",
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = uiState.commitMessage,
+                            onValueChange = onCommitMessageChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !uiState.isPushing,
+                            label = { Text("Commit Message") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Button(
+                            onClick = onPushClick,
+                            enabled = !uiState.isPushing && uiState.selectedChangesCount > 0,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            )
+                        ) {
+                            if (uiState.isPushing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = MaterialTheme.colorScheme.onSecondary
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = uiState.pushProgressText.ifBlank { "Mengunggah..." },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Icon(Icons.Default.CloudUpload, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (uiState.selectedChangesCount > 0) {
+                                        "Push ${uiState.selectedChangesCount} Perubahan ke ${repo.defaultBranch}"
+                                    } else {
+                                        "Tidak Ada Perubahan Dipilih"
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.diffChanges.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Semua file lokal sudah 100% sinkron dengan repository GitHub!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = GhAccentGreen,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                items(
+                    items = uiState.diffChanges,
+                    key = { "${it.status}_${it.path}" }
+                ) { change ->
+                    DiffChangeRow(
+                        item = change,
+                        enabled = !uiState.isPushing,
+                        onToggle = { onToggleDiffItem(change.path) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiffStatPill(
+    label: String,
+    count: Int,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = color
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = color
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiffChangeRow(
+    item: DiffChangeItem,
+    enabled: Boolean,
+    onToggle: () -> Unit
+) {
+    val (badgeIcon, badgeColor, badgeTag) = when (item.status) {
+        DiffStatus.ADDED -> Triple(Icons.Default.AddCircle, GhAccentGreen, "ADD")
+        DiffStatus.MODIFIED -> Triple(Icons.Default.Edit, GhAccentOrange, "MOD")
+        DiffStatus.DELETED -> Triple(Icons.Default.Delete, GhAccentRed, "DEL")
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onToggle),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                checked = item.selected,
+                onCheckedChange = { if (enabled) onToggle() },
+                enabled = enabled
+            )
+            Icon(
+                imageVector = badgeIcon,
+                contentDescription = badgeTag,
+                tint = badgeColor,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Siap Integrasi Pilih Folder")
+            Text(
+                text = item.path,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = badgeColor.copy(alpha = 0.16f)
+            ) {
+                Text(
+                    text = badgeTag,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = badgeColor,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
         }
     }
 }

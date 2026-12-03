@@ -57,7 +57,6 @@ fun TreeItemRow(
             .padding(vertical = 8.dp, horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Indentation guides per depth level
         if (node.depth > 0) {
             repeat(node.depth) {
                 Box(

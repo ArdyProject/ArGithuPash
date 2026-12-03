@@ -30,7 +30,6 @@ private val DarkColorScheme = darkColorScheme(
 fun ArGithuPashTheme(
     content: @Composable () -> Unit
 ) {
-    // Default GitHub-style dark theme for developer ergonomics
     MaterialTheme(
         colorScheme = DarkColorScheme,
         typography = AppTypography,

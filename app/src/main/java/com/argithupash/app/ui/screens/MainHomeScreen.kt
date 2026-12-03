@@ -33,7 +33,6 @@ fun MainHomeScreen(
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
-    // If a repository is open, show RepoDetailScreen and handle back gesture
     if (uiState.selectedRepo != null) {
         BackHandler {
             viewModel.closeRepository()
@@ -48,7 +47,19 @@ fun MainHomeScreen(
             onExpandAll = { viewModel.expandAllFolders() },
             onCollapseAll = { viewModel.collapseAllFolders() },
             onFileClick = { node -> viewModel.openFilePreview(node) },
-            onDismissPreview = { viewModel.dismissFilePreview() }
+            onDismissPreview = { viewModel.dismissFilePreview() },
+            onDownloadArtifact = { run -> viewModel.downloadWorkflowArtifact(run) },
+            onSelectArtifactFromDialog = { artifact -> viewModel.selectArtifactToDownload(artifact) },
+            onDismissArtifactsDialog = { viewModel.dismissArtifactsDialog() },
+            onClearWorkflowBanner = { viewModel.clearWorkflowBanner() },
+            onInspectErrorLog = { run -> viewModel.inspectWorkflowErrorLog(run) },
+            onDismissErrorLogDialog = { viewModel.dismissErrorLogDialog() },
+            onFolderSelected = { uri -> viewModel.onLocalFolderSelected(uri) },
+            onRescanFolder = { viewModel.rescanSelectedFolder() },
+            onToggleDiffItem = { path -> viewModel.toggleDiffItemSelection(path) },
+            onToggleAllDeleted = { selected -> viewModel.setAllDeletedSelected(selected) },
+            onCommitMessageChange = { msg -> viewModel.updateCommitMessage(msg) },
+            onPushClick = { viewModel.executePushToGitHub() }
         )
         return
     }

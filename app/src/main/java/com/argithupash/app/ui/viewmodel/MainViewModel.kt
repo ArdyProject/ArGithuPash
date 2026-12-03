@@ -1,20 +1,29 @@
 package com.argithupash.app.ui.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.argithupash.app.data.local.LocalFolderScanner
 import com.argithupash.app.data.local.TokenManager
+import com.argithupash.app.data.model.DiffChangeItem
+import com.argithupash.app.data.model.DiffStatus
 import com.argithupash.app.data.model.GitHubRepo
 import com.argithupash.app.data.model.GitHubUser
+import com.argithupash.app.data.model.LocalScannedFile
 import com.argithupash.app.data.model.TreeNodeUi
+import com.argithupash.app.data.model.WorkflowArtifact
 import com.argithupash.app.data.model.WorkflowRun
 import com.argithupash.app.data.remote.RetrofitClient
 import com.argithupash.app.data.repository.GitHubRepository
+import com.argithupash.app.data.repository.WorkflowErrorLogResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class RepoVisibilityFilter {
     ALL, PUBLIC, PRIVATE
@@ -49,10 +58,33 @@ data class AppUiState(
     val previewFileContent: String? = null,
     val isLoadingFilePreview: Boolean = false,
 
-    // Workflow Runs inside Selected Repo
+    // Workflow Runs, Artifact Downloads & Error Logs
     val workflowRuns: List<WorkflowRun> = emptyList(),
     val isLoadingWorkflows: Boolean = false,
-    val workflowError: String? = null
+    val workflowError: String? = null,
+    val downloadingRunId: Long? = null,
+    val workflowStatusBanner: String? = null,
+    val availableArtifactsDialogRun: WorkflowRun? = null,
+    val availableArtifactsList: List<WorkflowArtifact> = emptyList(),
+
+    // Error Log Dialog
+    val isLoadingErrorLog: Boolean = false,
+    val errorLogDialogRun: WorkflowRun? = null,
+    val errorLogResult: WorkflowErrorLogResult? = null,
+
+    // Push Folder & Diff State
+    val selectedFolderUri: Uri? = null,
+    val selectedFolderName: String? = null,
+    val isScanningLocalFolder: Boolean = false,
+    val scanProgressText: String = "",
+    val scannedLocalFiles: List<LocalScannedFile> = emptyList(),
+    val diffChanges: List<DiffChangeItem> = emptyList(),
+    val unchangedFileCount: Int = 0,
+    val commitMessage: String = "Update via ArGithuPash",
+    val isPushing: Boolean = false,
+    val pushProgressText: String = "",
+    val pushResultMessage: String? = null,
+    val pushIsError: Boolean = false
 ) {
     val filteredRepositories: List<GitHubRepo>
         get() = repositories.filter { repo ->
@@ -70,16 +102,21 @@ data class AppUiState(
 
     val visibleTreeNodes: List<TreeNodeUi>
         get() = treeNodes.filter { node ->
-            // Hide node if any of its ancestor folders is in collapsedFolders
             collapsedFolders.none { collapsedPath ->
                 node.fullPath.startsWith("$collapsedPath/")
             }
         }
+
+    val addedCount: Int get() = diffChanges.count { it.status == DiffStatus.ADDED }
+    val modifiedCount: Int get() = diffChanges.count { it.status == DiffStatus.MODIFIED }
+    val deletedCount: Int get() = diffChanges.count { it.status == DiffStatus.DELETED }
+    val selectedChangesCount: Int get() = diffChanges.count { it.selected }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val tokenManager = TokenManager(application.applicationContext)
+    private val appContext = application.applicationContext
+    private val tokenManager = TokenManager(appContext)
     private val apiService = RetrofitClient.createService(tokenManager)
     private val repository = GitHubRepository(apiService, tokenManager)
 
@@ -183,7 +220,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 collapsedFolders = emptySet(),
                 treeError = null,
                 workflowRuns = emptyList(),
-                workflowError = null
+                workflowError = null,
+                workflowStatusBanner = null,
+                selectedFolderUri = null,
+                selectedFolderName = null,
+                scannedLocalFiles = emptyList(),
+                diffChanges = emptyList(),
+                unchangedFileCount = 0,
+                commitMessage = "Update ${repo.name} via ArGithuPash",
+                pushResultMessage = null,
+                pushIsError = false
             )
         }
         loadRepositoryTree(repo)
@@ -197,7 +243,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 treeNodes = emptyList(),
                 collapsedFolders = emptySet(),
                 previewFileName = null,
-                previewFileContent = null
+                previewFileContent = null,
+                selectedFolderUri = null,
+                selectedFolderName = null,
+                scannedLocalFiles = emptyList(),
+                diffChanges = emptyList(),
+                pushResultMessage = null
             )
         }
     }
@@ -207,11 +258,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isLoadingTree = true, treeError = null) }
             repository.fetchDirectoryTree(repo.owner.login, repo.name, repo.defaultBranch).fold(
                 onSuccess = { nodes ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        val updatedDiff = if (state.scannedLocalFiles.isNotEmpty()) {
+                            LocalFolderScanner.computeDiff(state.scannedLocalFiles, nodes)
+                        } else {
+                            state.diffChanges to state.unchangedFileCount
+                        }
+                        state.copy(
                             treeNodes = nodes,
                             isLoadingTree = false,
-                            treeError = null
+                            treeError = null,
+                            diffChanges = updatedDiff.first,
+                            unchangedFileCount = updatedDiff.second
                         )
                     }
                 },
@@ -251,6 +309,301 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }
+
+    // --- Workflow Artifact Download & Error Logs ---
+
+    fun downloadWorkflowArtifact(run: WorkflowRun) {
+        val repo = _uiState.value.selectedRepo ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    downloadingRunId = run.id,
+                    workflowStatusBanner = null
+                )
+            }
+            val artifactsResult = repository.fetchRunArtifacts(repo.owner.login, repo.name, run.id)
+            artifactsResult.fold(
+                onSuccess = { artifacts ->
+                    when {
+                        artifacts.isEmpty() -> {
+                            _uiState.update {
+                                it.copy(
+                                    downloadingRunId = null,
+                                    workflowStatusBanner = "Tidak ada artifact APK tersedia (atau sudah kedaluwarsa) pada run #${run.runNumber}."
+                                )
+                            }
+                        }
+                        artifacts.size == 1 -> {
+                            startSingleArtifactDownload(artifacts.first(), repo.name, run.runNumber)
+                        }
+                        else -> {
+                            _uiState.update {
+                                it.copy(
+                                    downloadingRunId = null,
+                                    availableArtifactsDialogRun = run,
+                                    availableArtifactsList = artifacts
+                                )
+                            }
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            downloadingRunId = null,
+                            workflowStatusBanner = err.message ?: "Gagal memeriksa artifact."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun selectArtifactToDownload(artifact: WorkflowArtifact) {
+        val repo = _uiState.value.selectedRepo ?: return
+        val run = _uiState.value.availableArtifactsDialogRun ?: return
+        _uiState.update {
+            it.copy(
+                availableArtifactsDialogRun = null,
+                availableArtifactsList = emptyList(),
+                downloadingRunId = run.id
+            )
+        }
+        viewModelScope.launch {
+            startSingleArtifactDownload(artifact, repo.name, run.runNumber)
+        }
+    }
+
+    fun dismissArtifactsDialog() {
+        _uiState.update {
+            it.copy(
+                availableArtifactsDialogRun = null,
+                availableArtifactsList = emptyList()
+            )
+        }
+    }
+
+    private suspend fun startSingleArtifactDownload(
+        artifact: WorkflowArtifact,
+        repoName: String,
+        runNumber: Int
+    ) {
+        val dlResult = repository.enqueueArtifactDownload(appContext, artifact, repoName, runNumber)
+        dlResult.fold(
+            onSuccess = { savedFileName ->
+                _uiState.update {
+                    it.copy(
+                        downloadingRunId = null,
+                        workflowStatusBanner = "Mengunduh '$savedFileName' ke folder Download (cek bar notifikasi)."
+                    )
+                }
+            },
+            onFailure = { err ->
+                _uiState.update {
+                    it.copy(
+                        downloadingRunId = null,
+                        workflowStatusBanner = err.message ?: "Gagal mengunduh artifact."
+                    )
+                }
+            }
+        )
+    }
+
+    fun clearWorkflowBanner() {
+        _uiState.update { it.copy(workflowStatusBanner = null) }
+    }
+
+    fun inspectWorkflowErrorLog(run: WorkflowRun) {
+        val repo = _uiState.value.selectedRepo ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingErrorLog = true,
+                    errorLogDialogRun = run,
+                    errorLogResult = null
+                )
+            }
+            val result = repository.fetchWorkflowErrorLogs(repo.owner.login, repo.name, run.id)
+            result.fold(
+                onSuccess = { logResult ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingErrorLog = false,
+                            errorLogResult = logResult
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingErrorLog = false,
+                            errorLogResult = WorkflowErrorLogResult(
+                                jobName = "Error",
+                                failedSteps = emptyList(),
+                                filteredErrorLines = err.message ?: "Gagal memuat log.",
+                                fullTailLines = ""
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun dismissErrorLogDialog() {
+        _uiState.update {
+            it.copy(
+                isLoadingErrorLog = false,
+                errorLogDialogRun = null,
+                errorLogResult = null
+            )
+        }
+    }
+
+    // --- Select Local Folder, Diff & Push ---
+
+    fun onLocalFolderSelected(treeUri: Uri) {
+        val repo = _uiState.value.selectedRepo ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    selectedFolderUri = treeUri,
+                    isScanningLocalFolder = true,
+                    scanProgressText = "Memulai pemindaian folder...",
+                    pushResultMessage = null,
+                    pushIsError = false
+                )
+            }
+
+            try {
+                // Ensure remote tree is up to date before computing diff
+                var currentRemoteNodes = _uiState.value.treeNodes
+                if (currentRemoteNodes.isEmpty()) {
+                    repository.fetchDirectoryTree(repo.owner.login, repo.name, repo.defaultBranch)
+                        .onSuccess { freshNodes ->
+                            currentRemoteNodes = freshNodes
+                            _uiState.update { it.copy(treeNodes = freshNodes) }
+                        }
+                }
+
+                val (folderName, scannedFiles) = withContext(Dispatchers.IO) {
+                    LocalFolderScanner.scanTreeUri(appContext, treeUri) { count, path ->
+                        _uiState.update {
+                            it.copy(scanProgressText = "Memindai ($count file): $path")
+                        }
+                    }
+                }
+
+                val (changes, unchanged) = withContext(Dispatchers.Default) {
+                    LocalFolderScanner.computeDiff(scannedFiles, currentRemoteNodes)
+                }
+
+                _uiState.update {
+                    it.copy(
+                        selectedFolderName = folderName,
+                        isScanningLocalFolder = false,
+                        scanProgressText = "",
+                        scannedLocalFiles = scannedFiles,
+                        diffChanges = changes,
+                        unchangedFileCount = unchanged
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isScanningLocalFolder = false,
+                        scanProgressText = "",
+                        pushResultMessage = "Gagal memindai folder: ${e.localizedMessage}",
+                        pushIsError = true
+                    )
+                }
+            }
+        }
+    }
+
+    fun rescanSelectedFolder() {
+        val uri = _uiState.value.selectedFolderUri ?: return
+        onLocalFolderSelected(uri)
+    }
+
+    fun toggleDiffItemSelection(path: String) {
+        _uiState.update { state ->
+            val updated = state.diffChanges.map { item ->
+                if (item.path == path) item.copy(selected = !item.selected) else item
+            }
+            state.copy(diffChanges = updated)
+        }
+    }
+
+    fun setAllDeletedSelected(selected: Boolean) {
+        _uiState.update { state ->
+            val updated = state.diffChanges.map { item ->
+                if (item.status == DiffStatus.DELETED) item.copy(selected = selected) else item
+            }
+            state.copy(diffChanges = updated)
+        }
+    }
+
+    fun updateCommitMessage(message: String) {
+        _uiState.update { it.copy(commitMessage = message) }
+    }
+
+    fun executePushToGitHub() {
+        val repo = _uiState.value.selectedRepo ?: return
+        val stateSnapshot = _uiState.value
+        if (stateSnapshot.isPushing) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isPushing = true,
+                    pushProgressText = "Menyiapkan proses push...",
+                    pushResultMessage = null,
+                    pushIsError = false
+                )
+            }
+
+            val result = repository.pushChangesInSingleCommit(
+                context = appContext,
+                owner = repo.owner.login,
+                repo = repo.name,
+                branch = repo.defaultBranch,
+                changes = stateSnapshot.diffChanges,
+                commitMessage = stateSnapshot.commitMessage,
+                onProgress = { step ->
+                    _uiState.update { it.copy(pushProgressText = step) }
+                }
+            )
+
+            result.fold(
+                onSuccess = { shortSha ->
+                    _uiState.update {
+                        it.copy(
+                            isPushing = false,
+                            pushProgressText = "",
+                            pushResultMessage = "Berhasil push ke branch '${repo.defaultBranch}' (commit $shortSha)!",
+                            pushIsError = false
+                        )
+                    }
+                    // Refresh remote tree and workflows after push
+                    loadRepositoryTree(repo)
+                    loadRepositoryWorkflows(repo)
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isPushing = false,
+                            pushProgressText = "",
+                            pushResultMessage = error.message ?: "Push gagal.",
+                            pushIsError = true
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    // --- Directory Tree Controls ---
 
     fun toggleFolderCollapse(folderPath: String) {
         _uiState.update { state ->

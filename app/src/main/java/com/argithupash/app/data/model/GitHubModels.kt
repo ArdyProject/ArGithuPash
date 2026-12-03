@@ -1,5 +1,6 @@
 package com.argithupash.app.data.model
 
+import android.net.Uri
 import com.google.gson.annotations.SerializedName
 
 data class GitHubUser(
@@ -75,6 +76,8 @@ data class FileContentResponse(
     val htmlUrl: String?
 )
 
+// --- GitHub Actions Workflows, Artifacts & Jobs ---
+
 data class WorkflowRunsResponse(
     @SerializedName("total_count")
     val totalCount: Int,
@@ -92,12 +95,128 @@ data class WorkflowRun(
     @SerializedName("created_at")
     val createdAt: String?,
     @SerializedName("run_number")
-    val runNumber: Int = 0
+    val runNumber: Int = 0,
+    @SerializedName("head_commit")
+    val headCommit: WorkflowHeadCommit? = null
 )
 
-/**
- * UI representation for hierarchical Directory Tree rendering
- */
+data class WorkflowHeadCommit(
+    val message: String?
+)
+
+data class WorkflowArtifactsResponse(
+    @SerializedName("total_count")
+    val totalCount: Int,
+    val artifacts: List<WorkflowArtifact>
+)
+
+data class WorkflowArtifact(
+    val id: Long,
+    val name: String,
+    @SerializedName("size_in_bytes")
+    val sizeInBytes: Long,
+    @SerializedName("archive_download_url")
+    val archiveDownloadUrl: String,
+    val expired: Boolean
+)
+
+data class WorkflowJobsResponse(
+    @SerializedName("total_count")
+    val totalCount: Int,
+    val jobs: List<WorkflowJob>
+)
+
+data class WorkflowJob(
+    val id: Long,
+    val name: String,
+    val status: String?,
+    val conclusion: String?,
+    val steps: List<WorkflowStep>? = emptyList()
+)
+
+data class WorkflowStep(
+    val name: String,
+    val status: String?,
+    val conclusion: String?,
+    val number: Int
+)
+
+// --- Git Low-Level Data API Models for Multi-File Commit Push ---
+
+data class GitRefResponse(
+    val ref: String,
+    @SerializedName("object")
+    val refObject: GitRefObject
+)
+
+data class GitRefObject(
+    val sha: String,
+    val type: String
+)
+
+data class GitCommitResponse(
+    val sha: String,
+    val tree: GitCommitTreeRef
+)
+
+data class GitCommitTreeRef(
+    val sha: String
+)
+
+data class CreateBlobRequest(
+    val content: String,
+    val encoding: String = "base64"
+)
+
+data class CreateBlobResponse(
+    val sha: String,
+    val url: String
+)
+
+data class CreateTreeRequest(
+    @SerializedName("base_tree")
+    val baseTree: String?,
+    val tree: List<CreateTreeEntry>
+)
+
+data class CreateTreeEntry(
+    val path: String,
+    val mode: String = "100644",
+    val type: String = "blob",
+    val sha: String? // null signals GitHub Tree API to delete this file
+)
+
+data class CreateTreeResponse(
+    val sha: String
+)
+
+data class CreateCommitRequest(
+    val message: String,
+    val tree: String,
+    val parents: List<String>
+)
+
+data class CreateCommitResponse(
+    val sha: String
+)
+
+data class UpdateRefRequest(
+    val sha: String,
+    val force: Boolean = false
+)
+
+data class PutFileContentRequest(
+    val message: String,
+    val content: String,
+    val branch: String
+)
+
+data class PutFileContentResponse(
+    val commit: GitCommitResponse?
+)
+
+// --- UI & Local Diff Models ---
+
 data class TreeNodeUi(
     val name: String,
     val fullPath: String,
@@ -106,4 +225,25 @@ data class TreeNodeUi(
     val isFolder: Boolean,
     val size: Long?,
     val sha: String
+)
+
+data class LocalScannedFile(
+    val relativePath: String,
+    val uri: Uri,
+    val sizeBytes: Long,
+    val gitBlobSha: String
+)
+
+enum class DiffStatus {
+    ADDED,
+    MODIFIED,
+    DELETED
+}
+
+data class DiffChangeItem(
+    val path: String,
+    val status: DiffStatus,
+    val localFile: LocalScannedFile?,
+    val remoteSha: String?,
+    val selected: Boolean = true
 )

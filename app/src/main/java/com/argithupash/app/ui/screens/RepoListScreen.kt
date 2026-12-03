@@ -48,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.argithupash.app.data.model.GitHubRepo
@@ -105,7 +104,6 @@ fun RepoListScreen(
         ) {
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Search Box
             OutlinedTextField(
                 value = uiState.searchQuery,
                 onValueChange = onSearchChange,
@@ -127,7 +125,6 @@ fun RepoListScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Filter Chips
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
